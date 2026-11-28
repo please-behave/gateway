@@ -1,6 +1,6 @@
 # Why
 
-This directory holds the Why of the gateway: its requirements, decisions, components and API contracts. It follows the [Why documentation approach](https://github.com/please-behave/why), whose purpose, principles and shared decisions are not repeated here.
+This directory holds the Why of the gateway: its requirements, decisions, components and API contracts. It follows the [Why documentation approach](https://github.com/why-first/why), whose purpose, principles and shared decisions are not repeated here.
 
 ## Artifacts
 
@@ -11,7 +11,7 @@ This directory holds the Why of the gateway: its requirements, decisions, compon
 | **Decision** | A significant architectural choice with its context and rationale. |
 | **[API Contract](contracts/README.md)** | An interface, its compatibility boundary and exact obligations. |
 
-The [Why standard](https://github.com/please-behave/why/tree/main/standard) defines the permitted structure of each kind. Requirements, components and decisions are one `REQ-NNNN.yaml`, `COMP-NNNN.yaml` or `DEC-NNNN.yaml` file each, named after their ID. IDs are permanent and never reused.
+The [Why specification](https://github.com/why-first/why/tree/main/spec) defines the permitted structure of each kind. Requirements, components and decisions are one `REQ-NNNN.yaml`, `COMP-NNNN.yaml` or `DEC-NNNN.yaml` file each, named after their ID. IDs are permanent and never reused.
 
 ## References
 

@@ -2,9 +2,11 @@ repository:
   alias: gateway
   source: github:please-behave/gateway
 linked:
-  - alias: why
-    source: github:please-behave/why
   - alias: cli
     source: github:please-behave/cli
   - alias: ledger
     source: github:please-behave/ledger
+  - alias: why
+    source: github:please-behave/why
+  - alias: why-spec
+    source: github:why-first/why

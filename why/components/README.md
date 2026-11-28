@@ -2,7 +2,7 @@
 
 A component is a cohesive part of the compiled product with one responsibility.
 Every file that lands in the executable belongs to exactly one component. The
-[Why standard](https://github.com/please-behave/why/tree/main/standard) defines the structure; this document explains why the
+[Why specification](https://github.com/why-first/why/tree/main/spec) defines the structure; this document explains why the
 artifact exists and how to keep it true.
 
 ## Why components exist
@@ -78,7 +78,7 @@ could ever see violated does not belong here.
 
 ## How it stays current
 
-The `why` ruleset validates component files against the Why standard and
+The `why` ruleset validates component files against the Why specification and
 resolves their references. A `component-consistency` rule runs at pre-commit,
 pre-push and in CI. It fails when
 
