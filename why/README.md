@@ -22,7 +22,7 @@ References are recorded in one direction, from the more volatile artifact to the
 - a component names the requirements it implements and the components it depends on,
 - a decision names only the decisions it supersedes.
 
-A requirement may also cite a decision of another repository by qualifying its ID with the alias that [`repositories.yaml`](repositories.yaml) declares for it, as in `why:DEC-0002`.
+A requirement may also cite a decision of another repository by qualifying its ID with the alias that [`repository.yaml`](repository.yaml) declares for it, as in `why:DEC-0002`.
 
 Decisions stay authoritative unless a newer decision supersedes them. Requirements stay authoritative unless marked `obsolete: true`.
 

@@ -10,3 +10,7 @@ linked:
     source: github:please-behave/why
   - alias: why-spec
     source: github:why-first/why
+code:
+  - src/**
+tests:
+  - tests/**
