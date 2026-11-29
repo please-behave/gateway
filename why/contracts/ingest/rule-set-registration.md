@@ -1,7 +1,7 @@
 # Submit Rule Set registrations
 
 Send JSON matching the [request schema](rule-set-registration.schema.json) to
-`POST /v0/rule-set-registrations` with `Authorization: Bearer <credential>`.
+`POST /v1/rule-set-registrations` with `Authorization: Bearer <credential>`.
 The commit identifies the registering revision. Each Rule Set and member rule
 uses a normalized Git source, a repository-relative directory (`.` for the
 root), an ID and an owner-assigned version (why:DEC-0016 and why:DEC-0017).
@@ -20,7 +20,7 @@ object keys and treats registered text as untrusted data, preserving its
 contents, including line endings.
 
 The gateway sends the validated commit and sets once to
-`POST /v0/rule-set-registrations` on the configured ledger, adding the
+`POST /v1/rule-set-registrations` on the configured ledger, adding the
 authenticated `sender` to the JSON object. The ledger checks whether every
 member's registered rule version has the supplied digest.
 

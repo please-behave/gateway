@@ -1,6 +1,6 @@
 id: API-0001
 name: Public ingest
-version: 0
+version: 1
 contracts:
   - id: CON-0001
     name: Submit an attestation

@@ -23,9 +23,9 @@ pub(crate) enum RegistrationKind {
 impl RegistrationKind {
     pub(crate) fn path(self) -> &'static str {
         match self {
-            Self::Rules => "/v0/rule-registrations",
-            Self::RuleSets => "/v0/rule-set-registrations",
-            Self::Targets => "/v0/target-registrations",
+            Self::Rules => "/v1/rule-registrations",
+            Self::RuleSets => "/v1/rule-set-registrations",
+            Self::Targets => "/v1/target-registrations",
         }
     }
 

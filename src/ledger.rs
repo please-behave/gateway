@@ -123,7 +123,7 @@ impl Receipt for AttestationReceipt {
     const INVALID_MESSAGE: &'static str = "invalid ledger creation receipt";
 
     fn path(&self) -> &'static str {
-        "/v0/attestations"
+        "/v1/attestations"
     }
 
     fn max_bytes(&self) -> usize {
@@ -167,8 +167,8 @@ impl Receipt for FactReceipt {
 
     fn path(&self) -> &'static str {
         match self {
-            Self::Release => "/v0/facts/releases",
-            Self::Deployment => "/v0/facts/deployments",
+            Self::Release => "/v1/facts/releases",
+            Self::Deployment => "/v1/facts/deployments",
         }
     }
 

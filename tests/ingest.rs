@@ -21,11 +21,11 @@ const VALID: &str = r#"{"schema_version":1,"repository":"github.com/example/proj
 const RULE_IDENTITY: &str =
     r#""source":"github.com/example/rules","path":"rules/verify","id":"verify""#;
 const RECEIPT: &str = r#"{"id":"0198b0a7-46a8-7000-8000-000000000001"}"#;
-const RELEASE_PATH: &str = "/v0/facts/releases";
-const DEPLOYMENT_PATH: &str = "/v0/facts/deployments";
+const RELEASE_PATH: &str = "/v1/facts/releases";
+const DEPLOYMENT_PATH: &str = "/v1/facts/deployments";
 const DEPLOYMENT: &str =
     r#"{"target":"Live.eu","repository":"git.example.org/team/project","version":"  Release 1  "}"#;
-const TARGETS_PATH: &str = "/v0/target-registrations";
+const TARGETS_PATH: &str = "/v1/target-registrations";
 const TARGETS: &str = r#"{"targets":[{"name":"Live.eu","description":" Déploiement "},{"name":"staging_1"},{"name":"Live.eu"}]}"#;
 const TARGETS_RECEIPT: &str = r#"{"outcomes":[{"name":"Live.eu","outcome":"created"},{"name":"staging_1","outcome":"unchanged"},{"name":"Live.eu","outcome":"unchanged"}]}"#;
 const RELEASE_COMMIT: &str = "0123456789ABCDEF0123456789ABCDEF01234567";
@@ -158,7 +158,7 @@ impl Drop for LedgerStub {
 }
 
 fn submit(gateway: &Gateway, key: Option<&str>, headers: &str, body: &str) -> String {
-    post(gateway, "/v0/attestations", key, headers, body)
+    post(gateway, "/v1/attestations", key, headers, body)
 }
 
 fn post(gateway: &Gateway, path: &str, key: Option<&str>, headers: &str, body: &str) -> String {
@@ -199,7 +199,7 @@ fn forwards_target_registrations_once_with_the_api_key_owner_and_relays_ordered_
         .requests
         .recv_timeout(Duration::from_secs(1))
         .unwrap();
-    assert_eq!(headers[0], "POST /v0/target-registrations HTTP/1.1");
+    assert_eq!(headers[0], "POST /v1/target-registrations HTTP/1.1");
     assert!(
         !headers
             .iter()
@@ -313,7 +313,7 @@ fn forwards_deployment_facts_once_and_relays_ledger_outcomes() {
         assert_eq!(response.split_once("\r\n\r\n").unwrap().1, receipt);
 
         let (headers, forwarded) = ledger.requests.try_recv().unwrap();
-        assert_eq!(headers[0], "POST /v0/facts/deployments HTTP/1.1");
+        assert_eq!(headers[0], "POST /v1/facts/deployments HTTP/1.1");
         assert!(
             !headers
                 .iter()
@@ -417,7 +417,7 @@ fn forwards_release_facts_once_and_relays_each_ledger_outcome() {
         assert_eq!(response.split_once("\r\n\r\n").unwrap().1, receipt);
 
         let (headers, forwarded) = ledger.requests.try_recv().unwrap();
-        assert_eq!(headers[0], "POST /v0/facts/releases HTTP/1.1");
+        assert_eq!(headers[0], "POST /v1/facts/releases HTTP/1.1");
         assert!(
             !headers
                 .iter()
@@ -521,7 +521,7 @@ fn forwards_one_canonical_envelope_with_only_the_authenticated_sender() {
     assert_eq!(response.split_once("\r\n\r\n").unwrap().1, RECEIPT);
 
     let (headers, body) = ledger.requests.try_recv().unwrap();
-    assert_eq!(headers[0], "POST /v0/attestations HTTP/1.1");
+    assert_eq!(headers[0], "POST /v1/attestations HTTP/1.1");
     for header in &headers[1..] {
         let (name, _) = header.split_once(':').unwrap();
         assert!(
@@ -760,7 +760,7 @@ fn classifies_redirects_as_unexpected_without_following_them() {
     let target = LedgerStub::reply(201, RECEIPT);
     let ledger = LedgerStub::start(
         307,
-        format!("Location: http://{}/v0/attestations\r\n", target.address),
+        format!("Location: http://{}/v1/attestations\r\n", target.address),
         String::new(),
         Duration::ZERO,
         Duration::ZERO,
@@ -806,7 +806,7 @@ fn rejected_and_incomplete_requests_never_reach_the_ledger() {
     let incomplete = request(
         gateway.address,
         &format!(
-            "POST /v0/attestations HTTP/1.1\r\nHost: test\r\nConnection: close\r\nAuthorization: Bearer {FIRST_KEY}\r\nContent-Length: 3\r\n\r\n{{"
+            "POST /v1/attestations HTTP/1.1\r\nHost: test\r\nConnection: close\r\nAuthorization: Bearer {FIRST_KEY}\r\nContent-Length: 3\r\n\r\n{{"
         ),
     );
     expect_status(&incomplete, 408);
@@ -988,14 +988,14 @@ fn applies_the_body_limit_to_chunked_ingest_and_refuses_other_methods() {
     let gateway = start_ingest(&entry("build", FIRST_KEY), 1, 3);
     let method = request(
         gateway.address,
-        "GET /v0/attestations HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n",
+        "GET /v1/attestations HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n",
     );
     expect_status(&method, 405);
     assert!(method.contains("\r\nallow: POST\r\n"));
     let chunked = request(
         gateway.address,
         &format!(
-            "POST /v0/attestations HTTP/1.1\r\nHost: test\r\nAuthorization: Bearer {FIRST_KEY}\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n2\r\nab\r\n2\r\ncd\r\n0\r\n\r\n"
+            "POST /v1/attestations HTTP/1.1\r\nHost: test\r\nAuthorization: Bearer {FIRST_KEY}\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n2\r\nab\r\n2\r\ncd\r\n0\r\n\r\n"
         ),
     );
     expect_status(&chunked, 413);
@@ -1126,7 +1126,7 @@ fn keygen_emits_one_random_key_and_a_usable_hash_entry() {
     }
 }
 
-const REGISTRATION_PATH: &str = "/v0/rule-registrations";
+const REGISTRATION_PATH: &str = "/v1/rule-registrations";
 
 fn registration() -> Value {
     json!({
@@ -1192,7 +1192,7 @@ fn forwards_the_complete_batch_and_returns_the_ordered_ledger_outcomes() {
         assert_eq!(receipt, expected);
 
         let (headers, forwarded) = ledger.requests.try_recv().unwrap();
-        assert_eq!(headers[0], "POST /v0/rule-registrations HTTP/1.1");
+        assert_eq!(headers[0], "POST /v1/rule-registrations HTTP/1.1");
         assert!(headers.iter().all(|header| !header.contains(FIRST_KEY)));
         let forwarded: Value = serde_json::from_slice(&forwarded).unwrap();
         assert_eq!(forwarded, batch);
@@ -1367,7 +1367,7 @@ fn maps_registration_ledger_failures_and_rejects_invalid_receipts() {
     assert!(ledger.requests.try_recv().is_ok());
 }
 
-const RULE_SET_PATH: &str = "/v0/rule-set-registrations";
+const RULE_SET_PATH: &str = "/v1/rule-set-registrations";
 
 fn rule_set_registration() -> Value {
     json!({
@@ -1445,7 +1445,7 @@ fn forwards_rule_sets_and_returns_all_ledger_outcomes_in_order() {
     assert_eq!(receipt, expected);
 
     let (headers, body) = ledger.requests.try_recv().unwrap();
-    assert_eq!(headers[0], "POST /v0/rule-set-registrations HTTP/1.1");
+    assert_eq!(headers[0], "POST /v1/rule-set-registrations HTTP/1.1");
     assert!(headers.iter().all(|header| !header.contains(FIRST_KEY)));
     let forwarded: Value = serde_json::from_slice(&body).unwrap();
     batch["sender"] = json!("build");

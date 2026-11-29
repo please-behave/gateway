@@ -1,8 +1,7 @@
 # Submit a deployment fact
 
 Send one JSON object matching the [request schema](deployment-fact.schema.json)
-to `POST /v0/facts/deployments` with `Authorization: Bearer <credential>`.
-Version 0 is experimental and may change incompatibly.
+to `POST /v1/facts/deployments` with `Authorization: Bearer <credential>`.
 
 Use the registered target name and the deployed software's normalized Git
 repository identity (why:DEC-0010). The subject may be any repository with

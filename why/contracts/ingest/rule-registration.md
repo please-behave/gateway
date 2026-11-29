@@ -1,7 +1,7 @@
 # Submit rule registrations
 
 Send JSON matching the [request schema](rule-registration.schema.json) to
-`POST /v0/rule-registrations` with `Authorization: Bearer <credential>`. The
+`POST /v1/rule-registrations` with `Authorization: Bearer <credential>`. The
 `commit` is the Git object ID of the registering revision. Rules are identified
 by normalized Git host and path, repository-relative rule directory (`.` for
 the root), source-local ID and owner-assigned version (why:DEC-0010 and

@@ -1,8 +1,7 @@
 # Submit an attestation
 
 Send a JSON document matching [the attestation schema](attestation.schema.json)
-to `POST /v0/attestations` with `Authorization: Bearer <credential>`. Version 0
-is experimental and may change incompatibly. The URL version identifies the
+to `POST /v1/attestations` with `Authorization: Bearer <credential>`. The URL version identifies the
 API and the document's `schema_version` identifies the reported format.
 
 An attestation carries evidence reported by the authenticated sender. The

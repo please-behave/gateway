@@ -21,12 +21,12 @@ use crate::{Config, IngestConfig, gateway_routes, ledger::Ledger};
 const AUDIENCE: &str = "gateway fixture audience";
 const API_KEY: &str = "offline-fixture-api-key";
 const REPOSITORY: &str = "github.com/example/project";
-const ATTESTATIONS: &str = "/v0/attestations";
-const REGISTRATIONS: &str = "/v0/rule-registrations";
-const RULE_SETS: &str = "/v0/rule-set-registrations";
-const RELEASES: &str = "/v0/facts/releases";
-const DEPLOYMENTS: &str = "/v0/facts/deployments";
-const TARGETS: &str = "/v0/target-registrations";
+const ATTESTATIONS: &str = "/v1/attestations";
+const REGISTRATIONS: &str = "/v1/rule-registrations";
+const RULE_SETS: &str = "/v1/rule-set-registrations";
+const RELEASES: &str = "/v1/facts/releases";
+const DEPLOYMENTS: &str = "/v1/facts/deployments";
+const TARGETS: &str = "/v1/target-registrations";
 const INVALID: &str = "invalid.jwt.fixture";
 
 struct SigningFixture {

@@ -311,7 +311,7 @@ pub(crate) fn routes(config: &Config, ledger: Ledger, github_oidc: Option<GitHub
 
     let admission = middleware::from_fn_with_state(state.clone(), admit);
     let mut router = Router::new().route(
-        "/v0/attestations",
+        "/v1/attestations",
         post(attest)
             .route_layer(RequestBodyLimitLayer::new(config.max_body_bytes))
             .route_layer(admission.clone()),

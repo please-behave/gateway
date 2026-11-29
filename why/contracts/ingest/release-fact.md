@@ -1,8 +1,7 @@
 # Submit a release fact
 
 Send one JSON object matching the [request schema](release-fact.schema.json)
-to `POST /v0/facts/releases` with `Authorization: Bearer <credential>`.
-Version 0 is experimental and may change incompatibly.
+to `POST /v1/facts/releases` with `Authorization: Bearer <credential>`.
 
 The repository uses the same platform-neutral Git identity as attestations.
 The version is an opaque string. The gateway preserves its whitespace and

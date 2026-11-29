@@ -1,8 +1,7 @@
 # Submit deployment target registrations
 
 Send a JSON object matching the [request schema](target-registration.schema.json)
-to `POST /v0/target-registrations` with `Authorization: Bearer <credential>`.
-Version 0 is experimental and may change incompatibly.
+to `POST /v1/target-registrations` with `Authorization: Bearer <credential>`.
 
 The gateway authenticates the request, applies the shared public ingest allowance
 and validates the body in that order. Missing or invalid credentials return
