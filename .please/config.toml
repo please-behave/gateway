@@ -51,10 +51,10 @@ ref = "0168c3f28b27c6f84b40111fca219ba097c0e2e7"
 id = "gemini-flash-lite"
 git = "https://github.com/christianpflugradt/repository-catalog.git"
 path = "adapters/gemini-flash-lite"
-ref = "29b8b072e41158ab12cadafbda35e868642b224e"
+ref = "c0cbfed8dad6f6b611506786ed7d0b887faa7bbb"
 
 [[adapter_imports]]
 id = "gemini-flash"
 git = "https://github.com/christianpflugradt/repository-catalog.git"
 path = "adapters/gemini-flash"
-ref = "29b8b072e41158ab12cadafbda35e868642b224e"
+ref = "c0cbfed8dad6f6b611506786ed7d0b887faa7bbb"
