@@ -4,6 +4,7 @@ include = [
   "git::https://github.com/christianpflugradt/repository-catalog.git//rulesets/open-source-software/mise.toml?ref=17ac1df5666acca60b8d66f5e73e35f5d73cb6e8",
   "git::https://github.com/christianpflugradt/repository-catalog.git//rulesets/releasable-open-source-software/mise.toml?ref=17ac1df5666acca60b8d66f5e73e35f5d73cb6e8",
   "git::https://github.com/christianpflugradt/repository-catalog.git//rulesets/why/mise.toml?ref=17ac1df5666acca60b8d66f5e73e35f5d73cb6e8",
+  "git::https://github.com/christianpflugradt/repository-catalog.git//rulesets/python/mise.toml?ref=17ac1df5666acca60b8d66f5e73e35f5d73cb6e8",
 ]
 
 [task_config]
@@ -15,6 +16,7 @@ includes = [
 "github:please-behave/cli" = "2.0.0"
 rust = { version = "1.100.0", profile = "minimal", components = "rustfmt,clippy,llvm-tools" }
 python = "3.15.2"
+uv = "0.13.10"
 node = "26.13.1"
 gh = "2.105.0"
 "cargo:cargo-audit" = "0.23.0"
@@ -26,8 +28,8 @@ description = "Build the release executable"
 run = "cargo build --release --locked"
 
 [tasks.format]
-description = "Format Rust and shell sources"
-run = ["cargo fmt --all", "git ls-files -z '*.sh' | xargs -0 -r shfmt -w"]
+description = "Format Rust, Python and shell sources"
+run = ["cargo fmt --all", "ruff format", "git ls-files -z '*.sh' | xargs -0 -r shfmt -w"]
 
 [tasks.verify]
 description = "Run the deterministic Please Behave checks and stop at the first blocker"

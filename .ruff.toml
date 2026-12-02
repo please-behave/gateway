@@ -1,0 +1,21 @@
+line-length = 140
+
+[lint]
+select = ["ALL"]
+ignore = [
+  "D", # Require docstrings where they convey information the code cannot express.
+  "COM812", # Ruff's formatter owns trailing comma placement.
+  "ISC001", # Ruff's formatter can join string literals when it collapses lines.
+  "CPY001", # The license lives in LICENSE, not in file headers.
+  "INP001", # The scripts are run by path, never imported as packages.
+  "T201", # The scripts report their result on stdout or stderr by design.
+  "EM101", # The messages are single-use and read best inline where the error is raised.
+  "EM102", # The messages are single-use and read best inline where the error is raised.
+  "TRY003", # The messages are single-use and read best inline where the error is raised.
+]
+
+[lint.per-file-ignores]
+# The metric writers are command-line programs with a technical-failure exit.
+".github/scripts/write-*-metrics.py" = [
+  "BLE001", # A crash is a technical failure, never a FAIL verdict.
+]
