@@ -40,7 +40,7 @@ target = "LICENSE"
 [[imports]]
 git = "https://github.com/christianpflugradt/repository-catalog.git"
 path = "rulesets/releasable-open-source-software"
-ref = "17ac1df5666acca60b8d66f5e73e35f5d73cb6e8"
+ref = "003d0743138d474c7936023f71155e468aafe3d4"
 
 [[imports]]
 git = "https://github.com/christianpflugradt/repository-catalog.git"
@@ -50,7 +50,7 @@ ref = "17ac1df5666acca60b8d66f5e73e35f5d73cb6e8"
 [[imports]]
 git = "https://github.com/christianpflugradt/repository-catalog.git"
 path = "rulesets/python"
-ref = "17ac1df5666acca60b8d66f5e73e35f5d73cb6e8"
+ref = "dd8bd1862b3a0815944ff29df72f381820732274"
 
 [[imports]]
 git = "https://github.com/christianpflugradt/repository-catalog.git"
