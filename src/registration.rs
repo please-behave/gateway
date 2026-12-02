@@ -1,5 +1,6 @@
 use std::{collections::BTreeSet, fmt};
 
+use anyhow::{Context, Result, anyhow};
 use axum::{
     Json,
     http::{StatusCode, uri::Authority},
@@ -29,7 +30,7 @@ impl RegistrationKind {
         }
     }
 
-    pub(crate) fn validator(self) -> jsonschema::Validator {
+    pub(crate) fn validator(self) -> Result<jsonschema::Validator> {
         let bytes: &[u8] = match self {
             Self::Rules => include_bytes!("../why/contracts/ingest/rule-registration.schema.json"),
             Self::RuleSets => {
@@ -39,8 +40,10 @@ impl RegistrationKind {
                 include_bytes!("../why/contracts/ingest/target-registration.schema.json")
             }
         };
-        let schema = serde_json::from_slice(bytes).expect("bundled registration schema is JSON");
-        jsonschema::validator_for(&schema).expect("bundled registration schema is valid")
+        let schema =
+            serde_json::from_slice(bytes).context("bundled registration schema is JSON")?;
+        jsonschema::validator_for(&schema)
+            .map_err(|error| anyhow!("bundled registration schema is invalid: {error}"))
     }
 
     pub(crate) fn envelope(
@@ -62,7 +65,7 @@ impl RegistrationKind {
             Self::Targets => &request["targets"],
         }
         .as_array()
-        .expect("validated registration array");
+        .ok_or(StatusCode::BAD_REQUEST)?;
         let has_source = !matches!(self, Self::Targets);
         if has_source && !items.iter().all(valid_source) {
             return Err(StatusCode::BAD_REQUEST);
@@ -72,7 +75,7 @@ impl RegistrationKind {
             Self::RuleSets => {
                 let mut member_counts = Vec::with_capacity(items.len());
                 for set in items {
-                    let members = set["members"].as_array().expect("validated members array");
+                    let members = set["members"].as_array().ok_or(StatusCode::BAD_REQUEST)?;
                     if !members.iter().all(valid_source) {
                         return Err(StatusCode::BAD_REQUEST);
                     }
@@ -83,13 +86,9 @@ impl RegistrationKind {
             Self::Targets => RegistrationReceipt::Targets(
                 items
                     .iter()
-                    .map(|target| {
-                        target["name"]
-                            .as_str()
-                            .expect("validated target name")
-                            .to_owned()
-                    })
-                    .collect(),
+                    .map(|target| target["name"].as_str().map(str::to_owned))
+                    .collect::<Option<_>>()
+                    .ok_or(StatusCode::BAD_REQUEST)?,
             ),
         };
 
@@ -103,10 +102,10 @@ impl RegistrationKind {
         }
         request
             .as_object_mut()
-            .expect("validated registration object")
+            .ok_or(StatusCode::BAD_REQUEST)?
             .insert("sender".into(), sender.into());
 
-        let body = serde_json::to_vec(&request).expect("serialize validated JSON");
+        let body = serde_json::to_vec(&request).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
         if body.len() > MAX_LEDGER_BODY_BYTES {
             return Err(StatusCode::PAYLOAD_TOO_LARGE);
         }
@@ -115,10 +114,13 @@ impl RegistrationKind {
 }
 
 fn valid_source(item: &Value) -> bool {
-    let source = item["source"].as_str().expect("validated source");
-    let (host, _) = source.split_once('/').expect("validated source separator");
-    host.parse::<Authority>()
-        .is_ok_and(|authority| authority.host() == host)
+    item["source"]
+        .as_str()
+        .and_then(|source| source.split_once('/'))
+        .is_some_and(|(host, _)| {
+            host.parse::<Authority>()
+                .is_ok_and(|authority| authority.host() == host)
+        })
 }
 
 pub(crate) enum RegistrationReceipt {

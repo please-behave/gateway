@@ -162,9 +162,9 @@ fn submit(gateway: &Gateway, key: Option<&str>, headers: &str, body: &str) -> St
 }
 
 fn post(gateway: &Gateway, path: &str, key: Option<&str>, headers: &str, body: &str) -> String {
-    let auth = key
-        .map(|key| format!("Authorization: Bearer {key}\r\n"))
-        .unwrap_or_default();
+    let auth = key.map_or_else(String::new, |key| {
+        format!("Authorization: Bearer {key}\r\n")
+    });
     request(
         gateway.address,
         &format!(
@@ -230,9 +230,9 @@ fn rejects_unauthenticated_invalid_and_oversized_target_registrations_before_del
         ),
         TARGETS.replace(r#""name":"Live.eu""#, r#""name":"Live.eu","name":"spoof""#),
         TARGETS.replace("staging_1", "-staging"),
-        TARGETS.replace("staging_1", r#"staging\n"#),
+        TARGETS.replace("staging_1", r"staging\n"),
         TARGETS.replace("staging_1", &"a".repeat(65)),
-        TARGETS.replace(" Déploiement ", r#"description\u0000"#),
+        TARGETS.replace(" Déploiement ", r"description\u0000"),
         TARGETS.replace(" Déploiement ", ""),
         TARGETS.replace(" Déploiement ", &"ö".repeat(513)),
         json!({"targets": []}).to_string(),
@@ -941,7 +941,7 @@ fn rejects_invalid_attestation_shapes_and_bounds() {
         1000,
         ledger.address,
     );
-    let too_many_results = [r#"{"id":"test","kind":"check","status":"PASS"}"#; 1025].join(",");
+    let too_many_results = vec![r#"{"id":"test","kind":"check","status":"PASS"}"#; 1025].join(",");
     for invalid in [
         VALID.replacen('{', r#"{"sender":"build","#, 1),
         VALID.replace(r#""id":"test""#, r#""id":"test","details":"extra""#),
@@ -1021,7 +1021,7 @@ fn invalid_ingest_configuration_fails_without_echoing_the_input() {
             .expect("run gateway with invalid configuration");
         let error = String::from_utf8(result.stderr).unwrap();
         assert!(!result.status.success());
-        assert!(result.stdout.is_empty());
+        assert_eq!(result.stdout, [] as [u8; 0]);
         assert!(error.contains(variable), "{error}");
         if variable == "GATEWAY_API_KEYS" {
             assert!(!error.contains(&value) && !error.contains(FIRST_KEY));
@@ -1058,7 +1058,7 @@ fn rejects_invalid_github_oidc_configuration_before_serving() {
             .output()
             .expect("run gateway with invalid configuration");
         assert!(!result.status.success());
-        assert!(result.stdout.is_empty());
+        assert_eq!(result.stdout, [] as [u8; 0]);
         let error = String::from_utf8(result.stderr).unwrap();
         assert!(error.contains(invalid), "{error}");
         assert!(!error.contains(repositories));
@@ -1089,7 +1089,7 @@ fn keygen_emits_one_random_key_and_a_usable_hash_entry() {
             .output()
             .expect("run keygen");
         assert!(result.status.success());
-        assert!(result.stderr.is_empty());
+        assert_eq!(result.stderr, [] as [u8; 0]);
         let output = String::from_utf8(result.stdout).unwrap();
         let mut lines = output.lines();
         let key = lines.next().unwrap().strip_prefix("Key: ").unwrap();
@@ -1122,7 +1122,7 @@ fn keygen_emits_one_random_key_and_a_usable_hash_entry() {
             .output()
             .unwrap();
         assert!(!invalid.status.success());
-        assert!(invalid.stdout.is_empty());
+        assert_eq!(invalid.stdout, [] as [u8; 0]);
     }
 }
 

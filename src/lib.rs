@@ -58,27 +58,27 @@ impl Config {
     }
 }
 
-pub fn app(config: &Config) -> Router {
-    build_app(config).expect("valid gateway configuration and HTTP clients")
-}
-
-fn build_app(config: &Config) -> Result<Router> {
+pub fn app(config: &Config) -> Result<Router> {
     let ledger = ledger::Ledger::new(config)?;
     let github_oidc = config.ingest.github_oidc()?;
-    Ok(gateway_routes(config, ledger, github_oidc))
+    gateway_routes(config, ledger, github_oidc)
 }
 
 fn gateway_routes(
     config: &Config,
     ledger: ledger::Ledger,
     github_oidc: Option<github_oidc::GitHubOidc>,
-) -> Router {
+) -> Result<Router> {
     let health_routes = Router::new()
         .route("/healthz", any(health))
         .route("/readyz", any(health))
         .layer(RequestBodyLimitLayer::new(config.max_body_bytes))
         .layer(request_timeout(config));
-    log_requests(health_routes.merge(ingest::routes(config, ledger, github_oidc)))
+    Ok(log_requests(health_routes.merge(ingest::routes(
+        config,
+        ledger,
+        github_oidc,
+    )?)))
 }
 
 pub fn with_limits(router: Router, config: &Config) -> Router {
@@ -102,7 +102,7 @@ fn log_requests(router: Router) -> Router {
 pub async fn run() -> Result<()> {
     init_logging();
     let config = Config::from_env()?;
-    let app = build_app(&config)?;
+    let app = app(&config)?;
     #[cfg(unix)]
     let terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
         .context("failed to register the gateway shutdown signal")?;
@@ -135,16 +135,16 @@ async fn health(request: Request) -> Response {
 }
 
 async fn log_request(mut request: Request, next: Next) -> Response {
-    let request_id = MakeRequestUuid
-        .make_request_id(&request)
-        .expect("MakeRequestUuid always generates a request ID");
+    let Some(request_id) = MakeRequestUuid.make_request_id(&request) else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
     let header = request_id.header_value().clone();
     request.headers_mut().insert("x-request-id", header.clone());
     request.extensions_mut().insert(request_id);
     let route = request.extensions().get::<MatchedPath>().cloned();
     let mut response = next.run(request).await;
     tracing::info!(
-        request_id = header.to_str().expect("UUID is ASCII"),
+        request_id = header.to_str().unwrap_or_default(),
         route = route.as_ref().map(MatchedPath::as_str),
         status = response.status().as_u16(),
         "request completed"

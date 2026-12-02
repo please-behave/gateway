@@ -62,13 +62,13 @@ impl SigningFixture {
     }
 
     fn token(&self, repository: &str) -> String {
-        self.sign(claims(repository), self.jwk["kid"].as_str().unwrap())
+        self.sign(&claims(repository), self.jwk["kid"].as_str().unwrap())
     }
 
-    fn sign(&self, claims: Value, kid: &str) -> String {
+    fn sign(&self, claims: &Value, kid: &str) -> String {
         let mut header = Header::new(Algorithm::RS256);
         header.kid = Some(kid.into());
-        encode(&header, &claims, &self.key).unwrap()
+        encode(&header, claims, &self.key).unwrap()
     }
 }
 
@@ -225,12 +225,7 @@ async fn gateway(
         request_timeout: timeout,
         ingest: IngestConfig::for_tests(&keys.join(","), allowance),
     };
-    Server::start(gateway_routes(
-        &config,
-        Ledger::new(&config).unwrap(),
-        Some(oidc),
-    ))
-    .await
+    Server::start(gateway_routes(&config, Ledger::new(&config).unwrap(), Some(oidc)).unwrap()).await
 }
 
 fn attestation(repository: &str) -> Value {
@@ -344,7 +339,7 @@ async fn verifies_github_oidc_claims_and_reuses_the_signing_keys() {
         claims[claim] = value;
         assert!(
             matches!(
-                oidc.authenticate(&fixture.sign(claims, "first"), deadline())
+                oidc.authenticate(&fixture.sign(&claims, "first"), deadline())
                     .await,
                 Err(AuthenticationError::Unauthorized)
             ),
@@ -352,12 +347,12 @@ async fn verifies_github_oidc_claims_and_reuses_the_signing_keys() {
         );
     }
 
-    let unknown = fixture.sign(claims("example/project"), "unknown");
+    let unknown = fixture.sign(&claims("example/project"), "unknown");
     assert!(matches!(
         oidc.authenticate(&unknown, deadline()).await,
         Err(AuthenticationError::Unauthorized)
     ));
-    let wrong_signature = SigningFixture::rotated().sign(claims("example/project"), "first");
+    let wrong_signature = SigningFixture::rotated().sign(&claims("example/project"), "first");
     assert!(matches!(
         oidc.authenticate(&wrong_signature, deadline()).await,
         Err(AuthenticationError::Unauthorized)

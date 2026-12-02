@@ -1,11 +1,11 @@
 use std::{
     collections::HashMap,
     fmt::{self, Write},
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
     time::{Duration, Instant},
 };
 
-use anyhow::{Result, bail};
+use anyhow::{Result, anyhow, bail};
 use axum::{
     Json, Router,
     body::Bytes,
@@ -160,7 +160,7 @@ pub fn keygen(label: &str) -> Result<()> {
     }
     let mut key = String::with_capacity(random.len() * 2);
     for byte in random {
-        write!(key, "{byte:02x}").expect("writing to a String succeeds");
+        write!(key, "{byte:02x}")?;
     }
     let hash = Sha256::digest(key.as_bytes());
     println!("Key: {key}\nGATEWAY_API_KEYS entry: {}:{hash:x}", sender.0);
@@ -220,7 +220,7 @@ impl RateWindow {
             elapsed = Duration::ZERO;
         }
         if self.used >= allowance {
-            let remaining = RATE_WINDOW - elapsed;
+            let remaining = RATE_WINDOW.saturating_sub(elapsed);
             return Err(remaining.as_secs() + u64::from(remaining.subsec_nanos() != 0));
         }
         self.used += 1;
@@ -260,7 +260,9 @@ impl Ingest {
             slot =
                 u64::conditional_select(&slot, &(index as u64 + 1), active.key.hash.ct_eq(&hash));
         }
-        slot.checked_sub(1).map(|index| &self.keys[index as usize])
+        slot.checked_sub(1)
+            .and_then(|index| usize::try_from(index).ok())
+            .and_then(|index| self.keys.get(index))
     }
 }
 
@@ -275,14 +277,14 @@ fn bearer_key(headers: &HeaderMap) -> Option<&str> {
     .then_some(key)
 }
 
-pub(crate) fn routes(config: &Config, ledger: Ledger, github_oidc: Option<GitHubOidc>) -> Router {
-    let Json(schema) = Json::from_bytes(SCHEMA).expect("bundled attestation schema is JSON");
-    let validator =
-        jsonschema::validator_for(&schema).expect("bundled attestation schema is valid");
-    let Json(release_schema) =
-        Json::from_bytes(RELEASE_SCHEMA).expect("bundled release fact schema is JSON");
-    let Json(deployment_schema) =
-        Json::from_bytes(DEPLOYMENT_SCHEMA).expect("bundled deployment fact schema is JSON");
+pub(crate) fn routes(
+    config: &Config,
+    ledger: Ledger,
+    github_oidc: Option<GitHubOidc>,
+) -> Result<Router> {
+    let validator = bundled_validator(SCHEMA, "attestation")?;
+    let release_validator = bundled_validator(RELEASE_SCHEMA, "release fact")?;
+    let deployment_validator = bundled_validator(DEPLOYMENT_SCHEMA, "deployment fact")?;
     let state = Arc::new(Ingest {
         keys: config
             .ingest
@@ -298,13 +300,11 @@ pub(crate) fn routes(config: &Config, ledger: Ledger, github_oidc: Option<GitHub
         repository_windows: Mutex::default(),
         requests_per_minute: config.ingest.requests_per_minute,
         validator,
-        registration_validator: RegistrationKind::Rules.validator(),
-        rule_set_registration_validator: RegistrationKind::RuleSets.validator(),
-        target_registration_validator: RegistrationKind::Targets.validator(),
-        release_validator: jsonschema::validator_for(&release_schema)
-            .expect("bundled release fact schema is valid"),
-        deployment_validator: jsonschema::validator_for(&deployment_schema)
-            .expect("bundled deployment fact schema is valid"),
+        registration_validator: RegistrationKind::Rules.validator()?,
+        rule_set_registration_validator: RegistrationKind::RuleSets.validator()?,
+        target_registration_validator: RegistrationKind::Targets.validator()?,
+        release_validator,
+        deployment_validator,
         ledger,
         request_timeout: config.request_timeout,
     });
@@ -344,7 +344,18 @@ pub(crate) fn routes(config: &Config, ledger: Ledger, github_oidc: Option<GitHub
                 .route_layer(admission.clone()),
         );
     }
-    router.with_state(state)
+    Ok(router.with_state(state))
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn bundled_validator(schema: &[u8], name: &str) -> Result<jsonschema::Validator> {
+    let Json(schema) = Json::from_bytes(schema)
+        .map_err(|error| anyhow!("bundled {name} schema is not JSON: {error}"))?;
+    jsonschema::validator_for(&schema)
+        .map_err(|error| anyhow!("bundled {name} schema is invalid: {error}"))
 }
 
 async fn admit(State(state): State<Arc<Ingest>>, mut request: Request, next: Next) -> Response {
@@ -362,20 +373,13 @@ async fn admit(State(state): State<Arc<Ingest>>, mut request: Request, next: Nex
                 return StatusCode::SERVICE_UNAVAILABLE.into_response();
             }
         };
-        let allowance = state
-            .repository_windows
-            .lock()
-            .expect("repository rate-limit counters are available")
-            .admit(&sender, state.requests_per_minute);
+        let allowance = lock(&state.repository_windows).admit(&sender, state.requests_per_minute);
         (sender, true, allowance)
     } else {
         let Some(active) = state.authenticate(credential) else {
             return unauthorized();
         };
-        let mut window = active
-            .window
-            .lock()
-            .expect("rate-limit counter is available");
+        let mut window = lock(&active.window);
         let now = Instant::now();
         let allowance = window
             .get_or_insert_with(|| RateWindow::new(now))

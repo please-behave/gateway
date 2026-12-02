@@ -65,7 +65,7 @@ pub(crate) trait Receipt {
 }
 
 async fn send<R: Receipt>(request: RequestBuilder, request_id: &RequestId, receipt: R) -> Response {
-    let request_id = request_id.header_value().to_str().expect("UUID is ASCII");
+    let request_id = request_id.header_value().to_str().unwrap_or_default();
     let response = match request.send().await {
         Ok(response) => response,
         Err(error) if error.is_timeout() => return StatusCode::GATEWAY_TIMEOUT.into_response(),

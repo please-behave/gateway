@@ -17,7 +17,7 @@ const ISSUER: &str = "https://token.actions.githubusercontent.com";
 const SIGNING_KEYS_URL: &str = "https://token.actions.githubusercontent.com/.well-known/jwks";
 const SIGNING_KEY_TIMEOUT: Duration = Duration::from_secs(5);
 const SIGNING_KEY_REFRESH_INTERVAL: Duration = Duration::from_secs(10);
-const SIGNING_KEY_LIFETIME: Duration = Duration::from_secs(60 * 60);
+const SIGNING_KEY_LIFETIME: Duration = Duration::from_hours(1);
 const MAX_SIGNING_KEYS_BYTES: usize = 64 * 1024;
 const CLOCK_LEEWAY_SECONDS: u64 = 10;
 

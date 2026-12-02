@@ -5,7 +5,7 @@ mod support;
 use std::{thread, time::Duration};
 
 use axum::{Router, routing::get};
-use gateway::{Config, app, with_limits};
+use gateway::{Config, IngestConfig, app, with_limits};
 use support::http::{request, start_gateway, unused_address};
 
 #[test]
@@ -156,7 +156,7 @@ async fn enforces_request_timeout() {
         ledger_url: "http://ledger.test".to_owned(),
         max_body_bytes: 1024,
         request_timeout: Duration::from_millis(10),
-        ingest: Default::default(),
+        ingest: IngestConfig::default(),
     };
     let router = with_limits(
         Router::new().route(
@@ -190,7 +190,7 @@ fn application_can_be_constructed_from_valid_configuration() {
         ledger_url: "https://ledger.test".to_owned(),
         max_body_bytes: 1024,
         request_timeout: Duration::from_secs(1),
-        ingest: Default::default(),
+        ingest: IngestConfig::default(),
     };
-    let _ = app(&config);
+    assert!(app(&config).is_ok());
 }
