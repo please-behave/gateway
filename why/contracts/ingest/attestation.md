@@ -25,11 +25,12 @@ The gateway processes the request in this order. Error responses have empty bodi
    schema violation, including a client-supplied sender, returns
    `400 Bad Request`. If the request deadline expires before forwarding,
    the gateway returns `408 Request Timeout`.
-4. For GitHub OIDC, require the validated `repository` to equal the sender.
-   A mismatch returns `403 Forbidden`. API keys can attest for any repository.
-5. Convert the valid attestation to the canonical ledger format and submit it
-   once with the authenticated sender. The conversion currently preserves the
-   attestation's fields and values.
+4. Normalize the validated `repository` to lowercase for either authentication
+   method (why:DEC-0029). For GitHub OIDC, require the normalized repository to
+   equal the sender. A mismatch returns `403 Forbidden`. API keys can attest
+   for any repository.
+5. Submit the canonical ledger envelope once with the authenticated sender.
+   The conversion preserves all other attestation fields and values.
 
 | Status | Meaning |
 | --- | --- |
@@ -42,6 +43,14 @@ The configured request deadline covers both inbound processing and the ledger
 exchange. Establishing a ledger connection is also capped at five seconds.
 For a `502`, the gateway logs the failure without the submitted document or
 the ledger response body.
+
+## Commit and agent
+
+An attestation whose `execution_points` includes `check` must include
+`commit`. Other execution points can report without a commit. An attestation
+may include `agent` as an opaque, self-reported string of 1 to 256 Unicode
+characters without NUL. The gateway preserves supplied values and leaves
+omitted fields absent in the ledger envelope.
 
 ## Rule metadata
 

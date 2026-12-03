@@ -553,6 +553,73 @@ fn with_rule(rule: &str) -> String {
 }
 
 #[test]
+fn forwards_attestations_with_optional_commit_and_agent() {
+    let ledger = LedgerStub::reply(201, RECEIPT);
+    let gateway = start_with_ledger(&entry("Build", FIRST_KEY), 4, 4096, 1000, ledger.address);
+    let commit = json!(RELEASE_COMMIT);
+    let agent = json!(format!(" Agent {} ", "é".repeat(248)));
+    for (points, commit, agent) in [
+        (json!(["commit-msg"]), None, None),
+        (json!(["pre-commit"]), None, Some(&agent)),
+        (json!(["check"]), Some(&commit), None),
+        (json!(["pre-push", "check"]), Some(&commit), Some(&agent)),
+    ] {
+        let mut attestation: Value = serde_json::from_str(VALID).unwrap();
+        attestation["repository"] = json!("GitHub.COM/Example/Project");
+        attestation["execution_points"] = points;
+        let fields = attestation.as_object_mut().unwrap();
+        fields.remove("commit");
+        if let Some(commit) = commit {
+            fields.insert("commit".into(), commit.clone());
+        }
+        if let Some(agent) = agent {
+            fields.insert("agent".into(), agent.clone());
+        }
+        let response = submit(&gateway, Some(FIRST_KEY), "", &attestation.to_string());
+        expect_status(&response, 201);
+
+        attestation["repository"] = json!("github.com/example/project");
+        let (_, body) = ledger.requests.try_recv().unwrap();
+        assert_eq!(
+            serde_json::from_slice::<Value>(&body).unwrap(),
+            json!({"sender": "Build", "attestation": attestation})
+        );
+    }
+    assert!(ledger.requests.try_recv().is_err());
+}
+
+#[test]
+fn rejects_invalid_optional_attestation_fields_before_forwarding() {
+    let ledger = LedgerStub::reply(201, RECEIPT);
+    let gateway = start_with_ledger(&entry("build", FIRST_KEY), 10, 4096, 1000, ledger.address);
+    let mut attestation: Value = serde_json::from_str(VALID).unwrap();
+    attestation.as_object_mut().unwrap().remove("commit");
+    for points in [json!(["check"]), json!(["pre-push", "check"])] {
+        attestation["execution_points"] = points;
+        let response = submit(&gateway, Some(FIRST_KEY), "", &attestation.to_string());
+        expect_status(&response, 400);
+    }
+
+    attestation["execution_points"] = json!(["pre-push"]);
+    for agent in [
+        json!(""),
+        json!("a\0b"),
+        json!("é".repeat(257)),
+        json!(1),
+        Value::Null,
+    ] {
+        attestation["agent"] = agent;
+        let response = submit(&gateway, Some(FIRST_KEY), "", &attestation.to_string());
+        expect_status(&response, 400);
+    }
+    attestation.as_object_mut().unwrap().remove("agent");
+    attestation["unknown"] = json!(true);
+    let response = submit(&gateway, Some(FIRST_KEY), "", &attestation.to_string());
+    expect_status(&response, 400);
+    assert!(ledger.requests.try_recv().is_err());
+}
+
+#[test]
 fn forwards_rule_identity_and_versioned_metadata_unchanged() {
     let ledger = LedgerStub::reply(201, RECEIPT);
     let gateway = start_with_ledger(&entry("build", FIRST_KEY), 2, 1024, 1000, ledger.address);

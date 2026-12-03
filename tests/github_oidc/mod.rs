@@ -400,7 +400,7 @@ async fn forwards_owned_ingest_and_shares_only_the_repository_rate_allowance() {
         &gateway,
         ATTESTATIONS,
         &token,
-        attestation(REPOSITORY),
+        attestation("GitHub.COM/Example/Project"),
         StatusCode::CREATED,
     )
     .await;
@@ -463,7 +463,7 @@ async fn forwards_owned_ingest_and_shares_only_the_repository_rate_allowance() {
         &gateway,
         ATTESTATIONS,
         API_KEY,
-        attestation(REPOSITORY),
+        attestation("GitHub.COM/Example/Project"),
         StatusCode::CREATED,
     )
     .await;
@@ -487,6 +487,7 @@ async fn forwards_owned_ingest_and_shares_only_the_repository_rate_allowance() {
     let records = requests.lock().unwrap();
     assert_eq!(records.len(), 9);
     assert_eq!(records[0]["sender"], REPOSITORY);
+    assert_eq!(records[0]["attestation"], attestation(REPOSITORY));
     assert_eq!(records[1]["sender"], REPOSITORY);
     assert_eq!(records[1]["rules"][0]["source"], REPOSITORY);
     assert_eq!(records[2]["sender"], REPOSITORY);
@@ -517,6 +518,7 @@ async fn forwards_owned_ingest_and_shares_only_the_repository_rate_allowance() {
     );
     assert_eq!(records[6]["sender"], other);
     assert_eq!(records[7]["sender"], "fixture");
+    assert_eq!(records[7]["attestation"], records[0]["attestation"]);
     assert_eq!(records[8]["sender"], "fixture");
     assert_eq!(key_requests.lock().unwrap().requests, 1);
 }

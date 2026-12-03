@@ -4,11 +4,14 @@
   "description": "Evidence reported by an authenticated gateway sender.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema_version", "repository", "commit", "execution_points", "overall", "results"],
+  "required": ["schema_version", "repository", "execution_points", "overall", "results"],
+  "if": { "properties": { "execution_points": { "contains": { "const": "check" } } } },
+  "then": { "required": ["commit"] },
   "properties": {
     "schema_version": { "type": "integer", "minimum": 0, "maximum": 2147483647 },
     "repository": { "type": "string", "minLength": 1, "maxLength": 2048 },
     "commit": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "agent": { "type": "string", "minLength": 1, "maxLength": 256, "not": { "pattern": "\\u0000" } },
     "execution_points": {
       "type": "array",
       "maxItems": 64,

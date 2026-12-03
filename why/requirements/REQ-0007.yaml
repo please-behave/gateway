@@ -8,6 +8,9 @@ description: >-
   413 for an oversized body and 400 for a malformed or schema-invalid body.
   The schema must bound lengths and counts and reject unknown fields, including
   a client-supplied sender. Only a valid request can proceed past these checks.
+  Attestations must include a commit when their execution points contain
+  check and may omit it otherwise. An optional agent must be a self-reported
+  string of 1 to 256 Unicode characters without NUL characters.
   Results may omit rule metadata. When present, it must contain the bounded
   rule identity fields and either omit both version and digest or supply both
   within the syntax and bounds of the canonical ledger format.
@@ -24,3 +27,4 @@ decisions:
   - why:DEC-0011
   - why:DEC-0016
   - why:DEC-0018
+  - why:DEC-0029

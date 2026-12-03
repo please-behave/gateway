@@ -426,6 +426,9 @@ async fn attest(
     if !state.validator.is_valid(&attestation) {
         return StatusCode::BAD_REQUEST.into_response();
     }
+    let Some(attestation) = canonical_attestation(attestation) else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
     if let Some(repository) = admitted.required_repository()
         && attestation["repository"].as_str() != Some(repository)
     {
@@ -437,15 +440,16 @@ async fn attest(
 
     let envelope = std::collections::BTreeMap::from([
         ("sender", admitted.sender.to_string().into()),
-        ("attestation", canonical_attestation(attestation)),
+        ("attestation", attestation),
     ]);
     let request = state.ledger.request(&AttestationReceipt).json(&envelope);
     Ledger::deliver(request, admitted.deadline, &request_id, AttestationReceipt).await
 }
 
-// The validated public document already has the ledger's canonical field layout.
-fn canonical_attestation<T>(attestation: T) -> T {
-    attestation
+fn canonical_attestation(mut attestation: serde_json::Value) -> Option<serde_json::Value> {
+    let repository = attestation["repository"].as_str()?;
+    attestation["repository"] = repository.to_lowercase().into();
+    Some(attestation)
 }
 
 async fn register(
