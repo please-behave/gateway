@@ -19,7 +19,7 @@ rust = { version = "1.100.0", profile = "minimal", components = "rustfmt,clippy,
 python = "3.15.2"
 uv = "0.13.10"
 node = "26.13.1"
-gh = "2.105.0"
+gh = "2.106.0"
 "cargo:cargo-audit" = "0.23.0"
 "aqua:taiki-e/cargo-llvm-cov" = "0.9.2"
 "aqua:boyter/scc" = "4.1.0"
