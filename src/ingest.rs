@@ -33,6 +33,7 @@ use crate::{
 };
 
 const SCHEMA: &[u8] = include_bytes!("../why/contracts/ingest/attestation.schema.json");
+const COMMIT_LINK_SCHEMA: &[u8] = include_bytes!("../why/contracts/ingest/commit-link.schema.json");
 const RELEASE_SCHEMA: &[u8] = include_bytes!("../why/contracts/ingest/release-fact.schema.json");
 const DEPLOYMENT_SCHEMA: &[u8] =
     include_bytes!("../why/contracts/ingest/deployment-fact.schema.json");
@@ -173,6 +174,7 @@ struct Ingest {
     repository_windows: Mutex<RepositoryWindows>,
     requests_per_minute: usize,
     validator: jsonschema::Validator,
+    commit_link_validator: jsonschema::Validator,
     registration_validator: jsonschema::Validator,
     rule_set_registration_validator: jsonschema::Validator,
     target_registration_validator: jsonschema::Validator,
@@ -300,6 +302,7 @@ pub(crate) fn routes(
         repository_windows: Mutex::default(),
         requests_per_minute: config.ingest.requests_per_minute,
         validator,
+        commit_link_validator: bundled_validator(COMMIT_LINK_SCHEMA, "commit link")?,
         registration_validator: RegistrationKind::Rules.validator()?,
         rule_set_registration_validator: RegistrationKind::RuleSets.validator()?,
         target_registration_validator: RegistrationKind::Targets.validator()?,
@@ -309,14 +312,15 @@ pub(crate) fn routes(
         request_timeout: config.request_timeout,
     });
 
-    let attestation_admission = middleware::from_fn_with_state((state.clone(), false), admit);
+    let ingest_admission = middleware::from_fn_with_state((state.clone(), false), admit);
     let oidc_admission = middleware::from_fn_with_state((state.clone(), true), admit);
     let mut router = Router::new().route(
         "/v1/attestations",
         post(attest)
             .route_layer(RequestBodyLimitLayer::new(config.max_body_bytes))
-            .route_layer(attestation_admission),
+            .route_layer(ingest_admission.clone()),
     );
+    let ledger_body_limit = config.max_body_bytes.min(MAX_LEDGER_BODY_BYTES);
 
     for kind in [
         RegistrationKind::Rules,
@@ -327,22 +331,30 @@ pub(crate) fn routes(
             kind.path(),
             post(register)
                 .route_layer(axum::Extension(kind))
-                .route_layer(RequestBodyLimitLayer::new(
-                    config.max_body_bytes.min(MAX_LEDGER_BODY_BYTES),
-                ))
+                .route_layer(RequestBodyLimitLayer::new(ledger_body_limit))
                 .route_layer(oidc_admission.clone()),
         );
     }
 
-    for receipt in [FactReceipt::Release, FactReceipt::Deployment] {
+    for (receipt, admission, body_limit) in [
+        (
+            FactReceipt::CommitLink,
+            ingest_admission,
+            config.max_body_bytes,
+        ),
+        (
+            FactReceipt::Release,
+            oidc_admission.clone(),
+            ledger_body_limit,
+        ),
+        (FactReceipt::Deployment, oidc_admission, ledger_body_limit),
+    ] {
         router = router.route(
             receipt.path(),
             post(record_fact)
                 .route_layer(axum::Extension(receipt))
-                .route_layer(RequestBodyLimitLayer::new(
-                    config.max_body_bytes.min(MAX_LEDGER_BODY_BYTES),
-                ))
-                .route_layer(oidc_admission.clone()),
+                .route_layer(RequestBodyLimitLayer::new(body_limit))
+                .route_layer(admission),
         );
     }
     Ok(router.with_state(state))
@@ -441,7 +453,7 @@ async fn attest(
     if !state.validator.is_valid(&attestation) {
         return StatusCode::BAD_REQUEST.into_response();
     }
-    let Some(attestation) = canonical_attestation(attestation) else {
+    let Some(attestation) = normalize_repository(attestation) else {
         return StatusCode::BAD_REQUEST.into_response();
     };
     let authorized = match admitted.required_repository() {
@@ -473,10 +485,10 @@ async fn attest(
     Ledger::deliver(request, admitted.deadline, &request_id, AttestationReceipt).await
 }
 
-fn canonical_attestation(mut attestation: serde_json::Value) -> Option<serde_json::Value> {
-    let repository = attestation["repository"].as_str()?;
-    attestation["repository"] = repository.to_lowercase().into();
-    Some(attestation)
+fn normalize_repository(mut document: serde_json::Value) -> Option<serde_json::Value> {
+    let repository = document["repository"].as_str()?;
+    document["repository"] = repository.to_lowercase().into();
+    Some(document)
 }
 
 async fn register(
@@ -531,13 +543,20 @@ async fn record_fact(
         return StatusCode::BAD_REQUEST.into_response();
     };
     let validator = match receipt {
+        FactReceipt::CommitLink => &state.commit_link_validator,
         FactReceipt::Release => &state.release_validator,
         FactReceipt::Deployment => &state.deployment_validator,
     };
     if !validator.is_valid(&fact) {
         return StatusCode::BAD_REQUEST.into_response();
     }
-    if matches!(receipt, FactReceipt::Release)
+    if matches!(receipt, FactReceipt::CommitLink) {
+        let Some(normalized) = normalize_repository(fact) else {
+            return StatusCode::BAD_REQUEST.into_response();
+        };
+        fact = normalized;
+    }
+    if matches!(receipt, FactReceipt::CommitLink | FactReceipt::Release)
         && let Some(repository) = admitted.required_repository()
         && fact["repository"].as_str() != Some(repository)
     {
@@ -548,7 +567,9 @@ async fn record_fact(
     }
 
     fact["sender"] = admitted.sender.as_ref().into();
-    fact["auth_method"] = "github_oidc".into();
+    if !matches!(receipt, FactReceipt::CommitLink) {
+        fact["auth_method"] = "github_oidc".into();
+    }
     let request = state.ledger.request(&receipt).json(&fact);
     Ledger::deliver(request, admitted.deadline, &request_id, receipt).await
 }

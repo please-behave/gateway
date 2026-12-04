@@ -1,0 +1,14 @@
+id: REQ-0021
+name: Forward validated commit links with authenticated attribution
+area: attestations
+description: >-
+  The gateway must admit commit links from API keys and GitHub OIDC under the
+  shared ingest limits and validate them against the public ingest contract.
+  It must forward each authorized link once with a lowercase repository and
+  the authenticated sender, preserve its full commit ID and run IDs, and
+  return creation only when the ledger confirms it as specified in the contract.
+rationale: >-
+  The ledger needs the same repository and authenticated label as on the
+  attestations to associate Git-hook runs with their commit.
+decisions:
+  - why:DEC-0031

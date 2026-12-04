@@ -86,3 +86,15 @@ contracts:
       - REQ-0017
       - REQ-0018
       - REQ-0020
+  - id: CON-0007
+    name: Submit a commit link
+    document: commit-link.md
+    schema: commit-link.schema.json
+    requirements:
+      - REQ-0002
+      - REQ-0003
+      - REQ-0005
+      - REQ-0006
+      - REQ-0010
+      - REQ-0013
+      - REQ-0021

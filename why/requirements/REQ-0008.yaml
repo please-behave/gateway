@@ -7,12 +7,13 @@ description: >-
   the authenticated sender to POST /v1/attestations at the configured ledger.
   The conversion must lowercase the repository for either authentication
   method and preserve the other attestation fields and values, including the
-  commit, agent, rule metadata and bound Rule Sets when supplied. The gateway must
-  forward no other client data, must not persist the document, and must not
-  forward rejected requests, retry, or follow redirects.
+  commit, agent, run identifier, rule metadata and bound Rule Sets when supplied.
+  The gateway must forward no other client data, must not persist the document,
+  and must not forward rejected requests, retry, or follow redirects.
 rationale: The ledger receives bounded evidence with attribution established by the gateway.
 decisions:
   - DEC-0002
   - DEC-0007
   - DEC-0006
   - why:DEC-0029
+  - why:DEC-0031

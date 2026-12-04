@@ -15,9 +15,9 @@ scope:
     across all ingest endpoints before reading a body.
   - Authorizes API-key submissions according to the public ingest contracts.
   - >-
-    Validates attestations, release facts and deployment facts against their
-    ingest contract schemas and rejects duplicate keys and client-supplied
-    attribution.
+    Validates attestations, commit links, release facts and deployment facts
+    against their ingest contract schemas and rejects duplicate keys and
+    client-supplied attribution.
   - >-
     Converts a valid attestation to the canonical ledger format and forwards
     every valid submission once with the authenticated sender.
@@ -44,6 +44,7 @@ must_not:
 files:
   - src/ingest.rs
   - why/contracts/ingest/attestation.schema.json
+  - why/contracts/ingest/commit-link.schema.json
   - why/contracts/ingest/release-fact.schema.json
   - why/contracts/ingest/deployment-fact.schema.json
 depends_on:
@@ -64,3 +65,4 @@ requirements:
   - REQ-0018
   - REQ-0019
   - REQ-0020
+  - REQ-0021

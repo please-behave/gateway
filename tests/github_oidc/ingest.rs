@@ -1,4 +1,4 @@
-//! @verifies REQ-0002, REQ-0003, REQ-0006, REQ-0010, REQ-0011, REQ-0012, REQ-0013, REQ-0014, REQ-0015, REQ-0016, REQ-0017, REQ-0018
+//! @verifies REQ-0002, REQ-0003, REQ-0006, REQ-0010, REQ-0011, REQ-0012, REQ-0013, REQ-0014, REQ-0015, REQ-0016, REQ-0017, REQ-0018, REQ-0021
 
 use super::{
     ATTESTATIONS, INVALID, REPOSITORY, Server, SigningFixture, ingest_config, key_endpoint,
@@ -381,6 +381,33 @@ async fn forwards_release_facts_once_and_relays_each_ledger_outcome() {
         );
         assert!(ledger.requests.try_recv().is_err());
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn commit_links_require_the_normalized_oidc_repository() {
+    let ledger = LedgerStub::reply(201, "");
+    let gateway = start_gateway(2, 1024, 1000, ledger.address).await;
+    let mut link = json!({
+        "repository": "github.com/unrelated/project",
+        "commit": RELEASE_COMMIT,
+        "run_ids": ["550e8400-e29b-41d4-a716-446655440000"],
+    });
+    let path = "/v1/commit-links";
+    expect_status(
+        &post(&gateway, path, Some(&gateway.token), "", &link.to_string()),
+        403,
+    );
+    assert!(ledger.requests.try_recv().is_err());
+
+    link["repository"] = json!(REPOSITORY.to_uppercase());
+    expect_status(
+        &post(&gateway, path, Some(&gateway.token), "", &link.to_string()),
+        201,
+    );
+    let (_, body) = ledger.requests.try_recv().unwrap();
+    link["repository"] = json!(REPOSITORY);
+    link["sender"] = json!(REPOSITORY);
+    assert_eq!(serde_json::from_slice::<Value>(&body).unwrap(), link);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

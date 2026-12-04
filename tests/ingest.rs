@@ -1,4 +1,4 @@
-//! @verifies REQ-0002, REQ-0003, REQ-0005, REQ-0006, REQ-0007, REQ-0008, REQ-0009, REQ-0010, REQ-0013, REQ-0019, REQ-0020
+//! @verifies REQ-0002, REQ-0003, REQ-0005, REQ-0006, REQ-0007, REQ-0008, REQ-0009, REQ-0010, REQ-0013, REQ-0019, REQ-0020, REQ-0021
 
 #[path = "support/ingest.rs"]
 mod fixtures;
@@ -23,6 +23,8 @@ const RULE_IDENTITY: &str =
     r#""source":"github.com/example/rules","path":"rules/verify","id":"verify""#;
 const RECEIPT: &str = r#"{"id":"0198b0a7-46a8-7000-8000-000000000001"}"#;
 const RELEASE_COMMIT: &str = "0123456789ABCDEF0123456789ABCDEF01234567";
+const RUN_ID: &str = "550e8400-E29B-41d4-a716-446655440000";
+const COMMIT_LINKS: &str = "/v1/commit-links";
 
 fn entry(sender: &str, key: &str) -> String {
     format!("{sender}:{:x}", Sha256::digest(key.as_bytes()))
@@ -138,6 +140,149 @@ fn forwards_attestations_with_optional_commit_and_agent() {
         );
     }
     assert!(ledger.requests.try_recv().is_err());
+}
+
+#[test]
+fn validates_and_preserves_optional_run_ids_on_attestations() {
+    let ledger = LedgerStub::reply(201, RECEIPT);
+    let gateway = start_with_ledger(&entry("Build", FIRST_KEY), 10, 1024, 1000, ledger.address);
+    let mut attestation: Value = serde_json::from_str(VALID).unwrap();
+    for invalid in [
+        json!("not-a-uuid"),
+        json!(format!("{RUN_ID}\n")),
+        Value::Null,
+    ] {
+        attestation["run_id"] = invalid;
+        expect_status(
+            &submit(&gateway, Some(FIRST_KEY), "", &attestation.to_string()),
+            400,
+        );
+    }
+    assert!(ledger.requests.try_recv().is_err());
+    attestation["run_id"] = json!(RUN_ID);
+    expect_status(
+        &submit(&gateway, Some(FIRST_KEY), "", &attestation.to_string()),
+        201,
+    );
+    let (_, body) = ledger.requests.try_recv().unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&body).unwrap(),
+        json!({"sender": "Build", "attestation": attestation})
+    );
+}
+
+#[test]
+fn forwards_api_key_commit_links_with_the_authenticated_sender_and_shared_allowance() {
+    let ledger = LedgerStub::reply(201, "");
+    let gateway = start_with_ledger(&entry("Build", FIRST_KEY), 1, 8192, 1000, ledger.address);
+    let mut link = json!({
+        "repository": "GitHub.COM/Example/Project",
+        "commit": "a".repeat(64),
+        "run_ids": (0..100)
+            .map(|index| format!("550e8400-e29b-41d4-a716-{index:012x}"))
+            .collect::<Vec<_>>(),
+    });
+    expect_status(
+        &post(
+            gateway.address,
+            COMMIT_LINKS,
+            Some(FIRST_KEY),
+            "",
+            &link.to_string(),
+        ),
+        201,
+    );
+    let (headers, body) = ledger.requests.try_recv().unwrap();
+    assert_eq!(headers[0], "POST /v1/commit-links HTTP/1.1");
+    link["repository"] = json!("github.com/example/project");
+    link["sender"] = json!("Build");
+    assert_eq!(serde_json::from_slice::<Value>(&body).unwrap(), link);
+    expect_status(&submit(&gateway, Some(FIRST_KEY), "", VALID), 429);
+    assert!(ledger.requests.try_recv().is_err());
+}
+
+#[test]
+fn rejects_invalid_commit_links_before_delivery() {
+    let ledger = LedgerStub::reply(201, "");
+    let gateway = start_with_ledger(&entry("Build", FIRST_KEY), 20, 8192, 1000, ledger.address);
+    let valid = json!({
+        "repository": "github.com/example/project",
+        "commit": RELEASE_COMMIT,
+        "run_ids": [RUN_ID],
+    });
+    expect_status(&post(gateway.address, COMMIT_LINKS, None, "", "{"), 401);
+    for (field, invalid) in [
+        ("repository", json!("")),
+        ("repository", json!("a".repeat(2049))),
+        ("commit", json!("0123456")),
+        ("commit", json!(format!("{RELEASE_COMMIT}\n"))),
+        ("run_ids", json!([])),
+        ("run_ids", json!(vec![RUN_ID; 101])),
+        ("run_ids", json!(["not-a-uuid"])),
+        ("run_ids", json!(RUN_ID)),
+        ("sender", json!("impersonator")),
+        ("execution_points", json!(["pre-commit"])),
+    ] {
+        let mut link = valid.clone();
+        link[field] = invalid;
+        expect_status(
+            &post(
+                gateway.address,
+                COMMIT_LINKS,
+                Some(FIRST_KEY),
+                "",
+                &link.to_string(),
+            ),
+            400,
+        );
+    }
+    for invalid in [
+        "{".to_owned(),
+        valid
+            .to_string()
+            .replacen('{', r#"{"repository":"duplicate","#, 1),
+    ] {
+        expect_status(
+            &post(gateway.address, COMMIT_LINKS, Some(FIRST_KEY), "", &invalid),
+            400,
+        );
+    }
+    expect_status(
+        &post(
+            gateway.address,
+            COMMIT_LINKS,
+            Some(FIRST_KEY),
+            "",
+            &" ".repeat(8193),
+        ),
+        413,
+    );
+    assert!(ledger.requests.try_recv().is_err());
+}
+
+#[test]
+fn rejects_unexpected_commit_link_receipts() {
+    let link = json!({
+        "repository": "github.com/example/project",
+        "commit": RELEASE_COMMIT,
+        "run_ids": [RUN_ID],
+    });
+    for (status, body) in [(200, ""), (201, "{}")] {
+        let ledger = LedgerStub::reply(status, body);
+        let gateway = start_with_ledger(&entry("Build", FIRST_KEY), 1, 1024, 1000, ledger.address);
+        expect_status(
+            &post(
+                gateway.address,
+                COMMIT_LINKS,
+                Some(FIRST_KEY),
+                "",
+                &link.to_string(),
+            ),
+            502,
+        );
+        assert!(ledger.requests.try_recv().is_ok());
+        assert!(ledger.requests.try_recv().is_err());
+    }
 }
 
 #[test]

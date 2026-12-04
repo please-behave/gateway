@@ -144,6 +144,7 @@ impl Receipt for AttestationReceipt {
 
 #[derive(Clone, Copy)]
 pub(crate) enum FactReceipt {
+    CommitLink,
     Release,
     Deployment,
 }
@@ -167,6 +168,7 @@ impl Receipt for FactReceipt {
 
     fn path(&self) -> &'static str {
         match self {
+            Self::CommitLink => "/v1/commit-links",
             Self::Release => "/v1/facts/releases",
             Self::Deployment => "/v1/facts/deployments",
         }
@@ -177,15 +179,17 @@ impl Receipt for FactReceipt {
     }
 
     fn accepts_status(&self, status: StatusCode) -> bool {
-        matches!(status, StatusCode::CREATED | StatusCode::OK)
-            || match self {
-                Self::Release => status == StatusCode::CONFLICT,
-                Self::Deployment => status == StatusCode::BAD_REQUEST,
-            }
+        match status {
+            StatusCode::CREATED => true,
+            StatusCode::OK => !matches!(self, Self::CommitLink),
+            StatusCode::CONFLICT => matches!(self, Self::Release),
+            StatusCode::BAD_REQUEST => matches!(self, Self::Deployment),
+            _ => false,
+        }
     }
 
     fn decode(self, status: StatusCode, body: &[u8]) -> Option<Response> {
-        if status == StatusCode::BAD_REQUEST {
+        if matches!(self, Self::CommitLink) || status == StatusCode::BAD_REQUEST {
             return body.is_empty().then(|| status.into_response());
         }
         let receipt: FactOutcome = serde_json::from_slice(body).ok()?;

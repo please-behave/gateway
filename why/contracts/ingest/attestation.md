@@ -53,6 +53,11 @@ may include `agent` as an opaque, self-reported string of 1 to 256 Unicode
 characters without NUL. The gateway preserves supplied values and leaves
 omitted fields absent in the ledger envelope.
 
+An attestation may include a self-reported `run_id` for one Git-hook run
+(why:DEC-0031). The field accepts a UUID in hyphenated hexadecimal form and
+the gateway forwards it unchanged when supplied. This optional field retains
+the existing API and document format versions.
+
 ## Rule metadata
 
 Each result keeps its run-scoped `id` and may include a `rule` object with
