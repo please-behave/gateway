@@ -8,8 +8,9 @@ root), an ID and an owner-assigned version (why:DEC-0016 and why:DEC-0017).
 Each source must start with a Git host without a port.
 
 The gateway applies the [rule registration admission and error
-rules](rule-registration.md). The allowance is shared across public ingest.
-For GitHub OIDC, each set's source must equal the authenticated repository.
+rules](rule-registration.md). After applying the shared allowance, the gateway
+returns `403 Forbidden` to API-key requests before checking the body size or
+validating the batch. Each set's source must equal the authenticated repository.
 Member rules can come from any source. The gateway validates the entire batch
 before forwarding. The public and serialized ledger request size limits are
 the same as for rule registration. Text bounds count Unicode characters.

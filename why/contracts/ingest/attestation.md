@@ -4,8 +4,7 @@ Send a JSON document matching [the attestation schema](attestation.schema.json)
 to `POST /v1/attestations` with `Authorization: Bearer <credential>`. The URL version identifies the
 API and the document's `schema_version` identifies the reported format.
 
-An attestation carries evidence reported by the authenticated sender. The
-gateway assigns the sender from the API key label or the verified GitHub OIDC
+The gateway assigns the sender from the API key label or the verified GitHub OIDC
 repository, normalized to lowercase as `github.com/<owner>/<name>`.
 
 The gateway processes the request in this order. Error responses have empty bodies.
@@ -16,19 +15,21 @@ The gateway processes the request in this order. Error responses have empty bodi
    `WWW-Authenticate: Bearer` challenge. An unavailable signing-key fetch
    needed for GitHub OIDC returns `503 Service Unavailable`.
 2. Apply the per-instance rate limit for the API key or GitHub OIDC repository.
-   Every admitted request consumes
-   one slot, including requests with invalid or oversized bodies. An exhausted
-   allowance returns `429 Too Many Requests` with `Retry-After` in whole
+   Every admitted request consumes one slot, including forbidden, invalid or
+   oversized requests. An exhausted allowance returns `429 Too Many Requests` with `Retry-After` in whole
    seconds, rounded up to the next second when necessary.
 3. Enforce the request body size limit and validate the JSON structure.
    An oversized body returns `413 Content Too Large`. Malformed JSON or a
    schema violation, including a client-supplied sender, returns
-   `400 Bad Request`. If the request deadline expires before forwarding,
-   the gateway returns `408 Request Timeout`.
+   `400 Bad Request`. For API-key submissions, an omitted execution point array
+   is treated as empty for validation. If the request deadline expires before
+   forwarding, the gateway returns `408 Request Timeout`.
 4. Normalize the validated `repository` to lowercase for either authentication
    method (why:DEC-0029). For GitHub OIDC, require the normalized repository to
-   equal the sender. A mismatch returns `403 Forbidden`. API keys can attest
-   for any repository.
+   equal the sender. For API keys, require the top-level `execution_points`
+   array to contain at least one point and every point to be `pre-commit`,
+   `commit-msg` or `pre-push`. The repository is self-asserted for an API key.
+   Either permission failure returns `403 Forbidden`.
 5. Submit the canonical ledger envelope once with the authenticated sender.
    The conversion preserves all other attestation fields and values.
 

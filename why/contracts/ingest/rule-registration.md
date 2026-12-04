@@ -16,14 +16,14 @@ schema count Unicode characters. Duplicate object members are rejected,
 including keys that would collide under the ledger's newline normalization.
 
 The gateway authenticates using an API key or GitHub OIDC, applies the
-per-instance rate limit for the key or GitHub OIDC repository, checks the body
-size and validates the whole batch in that order. All public ingest endpoints
-share the allowance for that identity. For GitHub OIDC the sender is the
+per-instance rate limit for the key or GitHub OIDC repository, requires GitHub
+OIDC, checks the body size and validates the whole batch in that order. All
+public ingest endpoints share the allowance for that identity. Every admitted
+request consumes a slot, including forbidden requests. The sender is the
 verified repository, normalized to lowercase as `github.com/<owner>/<name>`.
 Every rule's `source` must equal that sender before any rule is forwarded.
-API keys can register rules from any source. The public body limit is the lower of
-`GATEWAY_MAX_BODY_BYTES` and 2 MiB. The serialized ledger request, including
-the authenticated sender, must also fit the ledger's 2 MiB limit.
+The public body limit is the lower of `GATEWAY_MAX_BODY_BYTES` and 2 MiB. The serialized ledger request,
+including the authenticated sender, must also fit the ledger's 2 MiB limit.
 
 The gateway sends the commit and rules once with the authenticated sender to
 the [ledger registration endpoint](https://github.com/please-behave/ledger/blob/main/why/contracts/ingest/rule-registration.md).
@@ -41,7 +41,7 @@ Error bodies are empty.
 | `429 Too Many Requests` | The API key or GitHub OIDC repository has exhausted its allowance. The response includes `Retry-After` in whole seconds, rounded up. |
 | `413 Content Too Large` | The public body or the serialized ledger request exceeds its limit. |
 | `400 Bad Request` | The JSON is malformed or violates the contract, including a client-supplied `sender`. |
-| `403 Forbidden` | A rule source differs from the authenticated GitHub OIDC sender. |
+| `403 Forbidden` | The request used an API key, or a rule source differs from the authenticated GitHub OIDC sender. |
 | `408 Request Timeout` | The request deadline expired before forwarding. |
 | `503 Service Unavailable` | The signing-key fetch needed for GitHub OIDC failed, or the ledger could not be reached or returned a server error. |
 | `504 Gateway Timeout` | The ledger connection or exchange, including receipt delivery, timed out. |

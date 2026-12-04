@@ -1,11 +1,15 @@
 use std::{
-    io::{BufRead, BufReader, Read, Write},
-    net::{SocketAddr, TcpListener, TcpStream},
+    io::{BufRead, BufReader, Read},
+    net::{SocketAddr, TcpListener},
     process::{Child, Command, Stdio},
     sync::mpsc,
     thread::{self, JoinHandle},
     time::Duration,
 };
+
+#[path = "request.rs"]
+mod raw;
+pub use raw::request;
 
 pub fn unused_address() -> SocketAddr {
     let listener = TcpListener::bind("127.0.0.1:0").expect("reserve a local port");
@@ -88,15 +92,4 @@ pub fn start_gateway(
     let _ = child.wait();
     let logs = logs.join().expect("read gateway startup logs");
     panic!("gateway did not start: {logs}");
-}
-
-pub fn request(address: SocketAddr, request: &str) -> String {
-    let mut stream = TcpStream::connect(address).expect("connect to gateway");
-    stream
-        .set_read_timeout(Some(Duration::from_secs(5)))
-        .expect("set response deadline");
-    stream.write_all(request.as_bytes()).expect("send request");
-    let mut response = String::new();
-    stream.read_to_string(&mut response).expect("read response");
-    response
 }

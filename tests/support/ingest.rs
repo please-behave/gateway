@@ -1,0 +1,139 @@
+use std::{
+    io::{BufRead, BufReader, Read, Write},
+    net::{SocketAddr, TcpListener, TcpStream},
+    sync::mpsc::{self, Receiver},
+    thread::{self, JoinHandle},
+    time::Duration,
+};
+
+use super::request;
+
+pub(crate) struct LedgerStub {
+    pub(crate) address: SocketAddr,
+    pub(crate) requests: Receiver<(Vec<String>, Vec<u8>)>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl LedgerStub {
+    pub(crate) fn start(
+        status: u16,
+        headers: String,
+        body: String,
+        before_headers: Duration,
+        before_body: Duration,
+    ) -> Self {
+        Self::serve(
+            status,
+            headers,
+            move || body.clone(),
+            before_headers,
+            before_body,
+        )
+    }
+
+    pub(crate) fn serve(
+        status: u16,
+        headers: String,
+        mut response_body: impl FnMut() -> String + Send + 'static,
+        before_headers: Duration,
+        before_body: Duration,
+    ) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind stand-in ledger");
+        let address = listener.local_addr().unwrap();
+        let (sender, requests) = mpsc::channel();
+        let thread = thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut stream = stream.expect("accept ledger connection");
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(2)))
+                    .unwrap();
+                let mut reader = BufReader::new(&mut stream);
+                let mut headers_received = Vec::new();
+                loop {
+                    let mut line = String::new();
+                    if reader.read_line(&mut line).expect("read ledger headers") == 0 {
+                        return;
+                    }
+                    if line == "\r\n" {
+                        break;
+                    }
+                    headers_received.push(line.trim_end().to_owned());
+                }
+                let length = headers_received
+                    .iter()
+                    .find_map(|line| line.strip_prefix("content-length: "))
+                    .expect("ledger request has content length")
+                    .parse()
+                    .unwrap();
+                let mut request_body = vec![0; length];
+                reader
+                    .read_exact(&mut request_body)
+                    .expect("read ledger envelope");
+                sender.send((headers_received, request_body)).unwrap();
+                thread::sleep(before_headers);
+                let body = response_body();
+                let response_headers = format!(
+                    "HTTP/1.1 {status} Response\r\nContent-Length: {}\r\nContent-Type: application/json\r\nConnection: close\r\n{headers}\r\n",
+                    body.len()
+                );
+                if stream.write_all(response_headers.as_bytes()).is_ok() {
+                    thread::sleep(before_body);
+                    let _ = stream.write_all(body.as_bytes());
+                }
+            }
+        });
+        Self {
+            address,
+            requests,
+            thread: Some(thread),
+        }
+    }
+
+    pub(crate) fn reply(status: u16, body: &str) -> Self {
+        Self::start(
+            status,
+            String::new(),
+            body.into(),
+            Duration::ZERO,
+            Duration::ZERO,
+        )
+    }
+}
+
+impl Drop for LedgerStub {
+    fn drop(&mut self) {
+        let _ = TcpStream::connect(self.address)
+            .map(|stream| stream.shutdown(std::net::Shutdown::Both));
+        self.thread.take().unwrap().join().unwrap();
+    }
+}
+
+pub(crate) fn post(
+    address: SocketAddr,
+    path: &str,
+    key: Option<&str>,
+    headers: &str,
+    body: &str,
+) -> String {
+    let auth = key.map_or_else(String::new, |key| {
+        format!("Authorization: Bearer {key}\r\n")
+    });
+    request(
+        address,
+        &format!(
+            "POST {path} HTTP/1.1\r\nHost: test\r\nConnection: close\r\n{auth}{headers}Content-Length: {}\r\n\r\n{body}",
+            body.len()
+        ),
+    )
+}
+
+pub(crate) fn expect_status(response: &str, status: u16) {
+    assert!(
+        response.starts_with(&format!("HTTP/1.1 {status} ")),
+        "{response}"
+    );
+    if status >= 400 {
+        assert_eq!(response.split_once("\r\n\r\n").unwrap().1, "", "{response}");
+    }
+    assert!(response.contains("\r\nx-request-id: "), "{response}");
+}

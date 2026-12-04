@@ -13,6 +13,7 @@ scope:
   - >-
     Applies an independent in-memory rate limit to each authenticated identity
     across all ingest endpoints before reading a body.
+  - Authorizes API-key submissions according to the public ingest contracts.
   - >-
     Validates attestations, release facts and deployment facts against their
     ingest contract schemas and rejects duplicate keys and client-supplied
@@ -61,3 +62,5 @@ requirements:
   - REQ-0016
   - REQ-0017
   - REQ-0018
+  - REQ-0019
+  - REQ-0020

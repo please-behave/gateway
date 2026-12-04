@@ -1,0 +1,12 @@
+id: REQ-0019
+name: Restrict API-key attestations to Git hooks
+area: authentication
+description: >-
+  After rate limiting and validating the request, the gateway must return an
+  empty 403 response to an API-key attestation unless it reports at least one
+  execution point and every reported point is pre-commit, commit-msg or pre-push.
+rationale: >-
+  A key distributed to agent environments can report local feedback without
+  granting the authority of trusted CI.
+decisions:
+  - why:DEC-0030

@@ -18,6 +18,8 @@ use tokio::{net::TcpListener, task::JoinHandle};
 use super::*;
 use crate::{Config, IngestConfig, gateway_routes, ledger::Ledger};
 
+mod ingest;
+
 const AUDIENCE: &str = "gateway fixture audience";
 const API_KEY: &str = "offline-fixture-api-key";
 const REPOSITORY: &str = "github.com/example/project";
@@ -216,16 +218,20 @@ async fn gateway(
     allowance: usize,
     timeout: Duration,
 ) -> Server {
-    let keys =
-        [API_KEY, INVALID].map(|key| format!("fixture:{:x}", Sha256::digest(key.as_bytes())));
     let config = Config {
         bind_addr: "127.0.0.1:0".parse().unwrap(),
         ledger_url: ledger_url.into(),
         max_body_bytes: 8192,
         request_timeout: timeout,
-        ingest: IngestConfig::for_tests(&keys.join(","), allowance),
+        ingest: ingest_config(allowance),
     };
     Server::start(gateway_routes(&config, Ledger::new(&config).unwrap(), Some(oidc)).unwrap()).await
+}
+
+fn ingest_config(allowance: usize) -> IngestConfig {
+    let keys =
+        [API_KEY, INVALID].map(|key| format!("fixture:{:x}", Sha256::digest(key.as_bytes())));
+    IngestConfig::for_tests(&keys.join(","), allowance)
 }
 
 fn attestation(repository: &str) -> Value {
@@ -396,11 +402,13 @@ async fn forwards_owned_ingest_and_shares_only_the_repository_rate_allowance() {
     let gateway = gateway(oidc, &ledger.url, 6, Duration::from_secs(2)).await;
 
     let token = fixture.token("Example/Project");
+    let mut check = attestation("GitHub.COM/Example/Project");
+    check["execution_points"] = json!(["check"]);
     submit(
         &gateway,
         ATTESTATIONS,
         &token,
-        attestation("GitHub.COM/Example/Project"),
+        check.clone(),
         StatusCode::CREATED,
     )
     .await;
@@ -430,14 +438,14 @@ async fn forwards_owned_ingest_and_shares_only_the_repository_rate_allowance() {
     )
     .await;
     let targets = json!({"targets": [{"name": "staging"}]});
-    submit(&gateway, TARGETS, &token, targets, StatusCode::OK).await;
+    submit(&gateway, TARGETS, &token, targets.clone(), StatusCode::OK).await;
     let subject = "git.example.org/software/service";
     let deployment = json!({"target": "staging", "repository": subject, "version": "v1"});
     submit(
         &gateway,
         DEPLOYMENTS,
         &token,
-        deployment,
+        deployment.clone(),
         StatusCode::CREATED,
     )
     .await;
@@ -467,14 +475,15 @@ async fn forwards_owned_ingest_and_shares_only_the_repository_rate_allowance() {
         StatusCode::CREATED,
     )
     .await;
-    submit(
-        &gateway,
-        REGISTRATIONS,
-        API_KEY,
-        registration(&[REPOSITORY, other]),
-        StatusCode::OK,
-    )
-    .await;
+    for (path, body) in [
+        (REGISTRATIONS, registration(&[REPOSITORY, other])),
+        (RULE_SETS, rule_set_registration(REPOSITORY, other)),
+        (TARGETS, targets),
+        (RELEASES, release_fact(REPOSITORY)),
+        (DEPLOYMENTS, deployment),
+    ] {
+        submit(&gateway, path, API_KEY, body, StatusCode::FORBIDDEN).await;
+    }
     submit(
         &gateway,
         ATTESTATIONS,
@@ -485,9 +494,10 @@ async fn forwards_owned_ingest_and_shares_only_the_repository_rate_allowance() {
     .await;
 
     let records = requests.lock().unwrap();
-    assert_eq!(records.len(), 9);
+    assert_eq!(records.len(), 8);
     assert_eq!(records[0]["sender"], REPOSITORY);
-    assert_eq!(records[0]["attestation"], attestation(REPOSITORY));
+    check["repository"] = json!(REPOSITORY);
+    assert_eq!(records[0]["attestation"], check);
     assert_eq!(records[1]["sender"], REPOSITORY);
     assert_eq!(records[1]["rules"][0]["source"], REPOSITORY);
     assert_eq!(records[2]["sender"], REPOSITORY);
@@ -518,8 +528,7 @@ async fn forwards_owned_ingest_and_shares_only_the_repository_rate_allowance() {
     );
     assert_eq!(records[6]["sender"], other);
     assert_eq!(records[7]["sender"], "fixture");
-    assert_eq!(records[7]["attestation"], records[0]["attestation"]);
-    assert_eq!(records[8]["sender"], "fixture");
+    assert_eq!(records[7]["attestation"], attestation(REPOSITORY));
     assert_eq!(key_requests.lock().unwrap().requests, 1);
 }
 

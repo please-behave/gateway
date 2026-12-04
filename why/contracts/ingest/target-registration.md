@@ -4,12 +4,13 @@ Send a JSON object matching the [request schema](target-registration.schema.json
 to `POST /v1/target-registrations` with `Authorization: Bearer <credential>`.
 
 The gateway authenticates the request, applies the shared public ingest allowance
-and validates the body in that order. Missing or invalid credentials return
-`401 Unauthorized` with `WWW-Authenticate: Bearer`. An unavailable signing-key
+and requires GitHub OIDC before validating the body. Missing or invalid credentials
+return `401 Unauthorized` with `WWW-Authenticate: Bearer`. An unavailable signing-key
 fetch needed for GitHub OIDC returns `503 Service Unavailable`. An exhausted
 allowance returns `429 Too Many Requests` with `Retry-After` in whole seconds,
-rounded up. Every admitted request consumes one slot, including invalid or
-oversized requests.
+rounded up. Every admitted request consumes one slot, including forbidden, invalid
+or oversized requests. API keys receive `403 Forbidden` before body
+size checks and body validation.
 
 The body limit is the configured limit capped at 2 MiB (2,097,152 bytes).
 Oversized bodies return `413 Content Too Large`. Malformed JSON, duplicate keys
@@ -22,8 +23,8 @@ names and descriptions as supplied. The public schema forbids a caller-supplied
 
 The gateway forwards the batch once to the ledger on the same path
 (ledger:CON-0020), adding the authenticated `sender` as the owner of each target.
-The sender is the API key label or the verified, lowercased GitHub repository
-identity (why:DEC-0022). The gateway keeps no registration records.
+The sender is the verified, lowercased GitHub repository identity (why:DEC-0022).
+The gateway keeps no registration records.
 
 A valid ledger reply returns `200 OK` with an `outcomes` array containing one
 entry per target in request order, including repeated names. Each entry has

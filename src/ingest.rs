@@ -309,12 +309,13 @@ pub(crate) fn routes(
         request_timeout: config.request_timeout,
     });
 
-    let admission = middleware::from_fn_with_state(state.clone(), admit);
+    let attestation_admission = middleware::from_fn_with_state((state.clone(), false), admit);
+    let oidc_admission = middleware::from_fn_with_state((state.clone(), true), admit);
     let mut router = Router::new().route(
         "/v1/attestations",
         post(attest)
             .route_layer(RequestBodyLimitLayer::new(config.max_body_bytes))
-            .route_layer(admission.clone()),
+            .route_layer(attestation_admission),
     );
 
     for kind in [
@@ -329,7 +330,7 @@ pub(crate) fn routes(
                 .route_layer(RequestBodyLimitLayer::new(
                     config.max_body_bytes.min(MAX_LEDGER_BODY_BYTES),
                 ))
-                .route_layer(admission.clone()),
+                .route_layer(oidc_admission.clone()),
         );
     }
 
@@ -341,7 +342,7 @@ pub(crate) fn routes(
                 .route_layer(RequestBodyLimitLayer::new(
                     config.max_body_bytes.min(MAX_LEDGER_BODY_BYTES),
                 ))
-                .route_layer(admission.clone()),
+                .route_layer(oidc_admission.clone()),
         );
     }
     Ok(router.with_state(state))
@@ -358,7 +359,11 @@ fn bundled_validator(schema: &[u8], name: &str) -> Result<jsonschema::Validator>
         .map_err(|error| anyhow!("bundled {name} schema is invalid: {error}"))
 }
 
-async fn admit(State(state): State<Arc<Ingest>>, mut request: Request, next: Next) -> Response {
+async fn admit(
+    State((state, oidc_required)): State<(Arc<Ingest>, bool)>,
+    mut request: Request,
+    next: Next,
+) -> Response {
     let deadline = Deadline::now() + state.request_timeout;
     let Some(credential) = bearer_key(request.headers()) else {
         return unauthorized();
@@ -393,6 +398,9 @@ async fn admit(State(state): State<Arc<Ingest>>, mut request: Request, next: Nex
         )
             .into_response();
     }
+    if oidc_required && !github_oidc {
+        return StatusCode::FORBIDDEN.into_response();
+    }
     request.headers_mut().remove(AUTHORIZATION);
     request.extensions_mut().insert(Admitted {
         sender,
@@ -420,18 +428,37 @@ async fn attest(
         Ok(bytes) => bytes,
         Err(status) => return status.into_response(),
     };
-    let Ok(Json::<serde_json::Value>(attestation)) = Json::from_bytes(&bytes) else {
+    let Ok(Json::<serde_json::Value>(mut attestation)) = Json::from_bytes(&bytes) else {
         return StatusCode::BAD_REQUEST.into_response();
     };
+    if !admitted.github_oidc
+        && let Some(fields) = attestation.as_object_mut()
+    {
+        fields
+            .entry("execution_points")
+            .or_insert_with(|| serde_json::Value::Array(Vec::new()));
+    }
     if !state.validator.is_valid(&attestation) {
         return StatusCode::BAD_REQUEST.into_response();
     }
     let Some(attestation) = canonical_attestation(attestation) else {
         return StatusCode::BAD_REQUEST.into_response();
     };
-    if let Some(repository) = admitted.required_repository()
-        && attestation["repository"].as_str() != Some(repository)
-    {
+    let authorized = match admitted.required_repository() {
+        Some(repository) => attestation["repository"].as_str() == Some(repository),
+        None => attestation["execution_points"]
+            .as_array()
+            .is_some_and(|points| {
+                !points.is_empty()
+                    && points.iter().all(|point| {
+                        matches!(
+                            point.as_str(),
+                            Some("pre-commit" | "commit-msg" | "pre-push")
+                        )
+                    })
+            }),
+    };
+    if !authorized {
         return StatusCode::FORBIDDEN.into_response();
     }
     if Deadline::now() >= admitted.deadline {
@@ -520,13 +547,8 @@ async fn record_fact(
         return StatusCode::REQUEST_TIMEOUT.into_response();
     }
 
-    let auth_method = if admitted.github_oidc {
-        "github_oidc"
-    } else {
-        "api_key"
-    };
     fact["sender"] = admitted.sender.as_ref().into();
-    fact["auth_method"] = auth_method.into();
+    fact["auth_method"] = "github_oidc".into();
     let request = state.ledger.request(&receipt).json(&fact);
     Ledger::deliver(request, admitted.deadline, &request_id, receipt).await
 }

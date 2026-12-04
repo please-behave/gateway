@@ -10,13 +10,14 @@ preserves the supplied values. The authenticated sender owns the target
 (why:DEC-0022, why:DEC-0023).
 
 The gateway authenticates the credential, applies the shared public ingest
-allowance and validates the request in that order. Missing or invalid
-credentials return `401 Unauthorized` with `WWW-Authenticate: Bearer`.
+allowance, requires GitHub OIDC and validates the request in that order.
+Missing or invalid credentials return `401 Unauthorized` with `WWW-Authenticate: Bearer`.
 An unavailable signing-key fetch needed for GitHub OIDC returns
 `503 Service Unavailable`. An exhausted allowance returns
 `429 Too Many Requests` with `Retry-After` in whole seconds, rounded up.
-Every admitted request consumes one slot, including invalid or oversized
-requests.
+Every admitted request consumes one slot, including forbidden, invalid
+or oversized requests. API keys receive `403 Forbidden` before body
+size checks and body validation.
 
 The body limit is the configured limit capped at 2 MiB. An oversized body
 returns `413 Content Too Large`. Malformed JSON, duplicate keys and schema
@@ -25,8 +26,8 @@ the owner, sender and authentication method for the gateway.
 
 The gateway forwards the fact once on the same path to the ledger
 (ledger:CON-0021) with the authenticated `sender` and `auth_method`.
-The sender is the API key label for `api_key` or the verified lowercase
-repository identity for `github_oidc`. The ledger checks target registration
+The sender is the verified lowercase repository identity and the authentication
+method is `github_oidc`. The ledger checks target registration
 using the sender and target name.
 
 | Status | Body | Meaning |

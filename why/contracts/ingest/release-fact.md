@@ -8,24 +8,25 @@ The version is an opaque string. The gateway preserves its whitespace and
 case and forwards the full Git object ID as supplied (why:DEC-0020).
 
 The gateway authenticates the credential, applies the shared public ingest
-allowance and validates the request in that order. Missing or invalid
-credentials return `401 Unauthorized` with `WWW-Authenticate: Bearer`.
+allowance, requires GitHub OIDC and validates the request in that order.
+Missing or invalid credentials return `401 Unauthorized` with `WWW-Authenticate: Bearer`.
 An unavailable signing-key fetch needed for GitHub OIDC returns
 `503 Service Unavailable`. An exhausted allowance returns
 `429 Too Many Requests` with `Retry-After` in whole seconds, rounded up.
-Every admitted request consumes one slot, including invalid or oversized
-requests.
+Every admitted request consumes one slot, including forbidden, invalid
+or oversized requests. API keys receive `403 Forbidden` before body
+size checks and body validation.
 
 The body limit is the configured limit capped at 2 MiB. An oversized body
 returns `413 Content Too Large`. Malformed JSON, duplicate keys or a schema
-violation return `400 Bad Request`. For GitHub OIDC, the validated repository
-must equal the normalized lowercase repository from the signed claims.
-A mismatch returns `403 Forbidden`. API keys can report for any repository.
+violation return `400 Bad Request`. The validated repository must equal
+the normalized lowercase repository from the signed claims.
+A mismatch returns `403 Forbidden`.
 
 The gateway sends the validated fields once to the ledger's release fact
 contract (ledger:CON-0015) with its authenticated `sender` and `auth_method`.
-The sender is the API key label for `api_key` or the verified repository
-identity for `github_oidc`. The ledger keeps the first record for each
+The sender is the verified repository identity and the authentication method is
+`github_oidc`. The ledger keeps the first record for each
 repository and version.
 
 | Status | JSON body | Meaning |
