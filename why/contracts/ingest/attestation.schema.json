@@ -13,6 +13,7 @@
     "run_id": { "type": "string", "pattern": "^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}(?![\\s\\S])" },
     "commit": { "type": "string", "minLength": 1, "maxLength": 64 },
     "agent": { "type": "string", "minLength": 1, "maxLength": 256, "not": { "pattern": "\\u0000" } },
+    "context": { "type": "string", "minLength": 1, "maxLength": 128, "not": { "pattern": "\\u0000" } },
     "execution_points": {
       "type": "array",
       "maxItems": 64,

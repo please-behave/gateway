@@ -58,6 +58,14 @@ An attestation may include a self-reported `run_id` for one Git-hook run
 the gateway forwards it unchanged when supplied. This optional field retains
 the existing API and document format versions.
 
+An attestation may include `context`, an opaque, self-reported string of 1 to
+128 characters without NUL that names what differs between runs of one
+execution point at one commit (why:DEC-0034). Both authentication methods may
+send it at any execution point. It changes no authorization rule and the
+gateway gives it no behavior: it forwards a supplied value unchanged and
+leaves an omitted field absent in the ledger envelope. This optional field
+retains the existing API and document format versions.
+
 ## Rule metadata
 
 Each result keeps its run-scoped `id` and may include a `rule` object with

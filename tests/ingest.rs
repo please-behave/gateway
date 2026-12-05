@@ -172,6 +172,39 @@ fn validates_and_preserves_optional_run_ids_on_attestations() {
 }
 
 #[test]
+fn validates_and_preserves_optional_contexts_at_any_execution_point() {
+    let ledger = LedgerStub::reply(201, RECEIPT);
+    let gateway = start_with_ledger(&entry("Build", FIRST_KEY), 10, 1024, 1000, ledger.address);
+    let mut attestation: Value = serde_json::from_str(VALID).unwrap();
+    for invalid in [
+        json!(""),
+        json!("a\0b"),
+        json!("é".repeat(129)),
+        json!(1),
+        Value::Null,
+    ] {
+        attestation["context"] = invalid;
+        expect_status(
+            &submit(&gateway, Some(FIRST_KEY), "", &attestation.to_string()),
+            400,
+        );
+    }
+    assert!(ledger.requests.try_recv().is_err());
+    for context in [" jdk 21 ".to_owned(), "é".repeat(128)] {
+        attestation["context"] = json!(context);
+        expect_status(
+            &submit(&gateway, Some(FIRST_KEY), "", &attestation.to_string()),
+            201,
+        );
+        let (_, body) = ledger.requests.try_recv().unwrap();
+        assert_eq!(
+            serde_json::from_slice::<Value>(&body).unwrap(),
+            json!({"sender": "Build", "attestation": attestation})
+        );
+    }
+}
+
+#[test]
 fn forwards_api_key_commit_links_with_the_authenticated_sender_and_shared_allowance() {
     let ledger = LedgerStub::reply(201, "");
     let gateway = start_with_ledger(&entry("Build", FIRST_KEY), 1, 8192, 1000, ledger.address);

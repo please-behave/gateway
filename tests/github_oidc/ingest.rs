@@ -384,6 +384,25 @@ async fn forwards_release_facts_once_and_relays_each_ledger_outcome() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn forwards_the_optional_context_of_an_oidc_attestation_unchanged() {
+    let ledger = LedgerStub::reply(201, RECEIPT);
+    let gateway = start_gateway(2, 1024, 1000, ledger.address).await;
+    let mut attestation: Value = serde_json::from_str(VALID).unwrap();
+    attestation["repository"] = json!(REPOSITORY);
+    attestation["execution_points"] = json!(["release"]);
+    attestation["context"] = json!("linux/arm64");
+    expect_status(
+        &submit(&gateway, Some(&gateway.token), "", &attestation.to_string()),
+        201,
+    );
+    let (_, body) = ledger.requests.try_recv().unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&body).unwrap(),
+        json!({"sender": REPOSITORY, "attestation": attestation})
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn commit_links_require_the_normalized_oidc_repository() {
     let ledger = LedgerStub::reply(201, "");
     let gateway = start_gateway(2, 1024, 1000, ledger.address).await;
