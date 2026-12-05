@@ -10,7 +10,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: christianpflugradt/repository-catalog/.github/workflows/ci-check.yml@214277f7e512384a4ead0a54598c3c9022cf84de # updates/workflows/ci
+    uses: christianpflugradt/repository-catalog/.github/workflows/ci-check.yml@19b5dd34e886671c93307dfa0b08756006968198 # updates/workflows/ci
     with:
       # Restores the Cargo registry and crate downloads instead of fetching them on every run.
       cache-cargo: true
