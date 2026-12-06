@@ -7,7 +7,9 @@ description: >-
   configured ledger. It must return one validated ledger outcome per
   submitted rule or Rule Set in request order. Each outcome includes a digest
   or, for a Rule Set with unresolved or mismatching members, the list of member
-  failures. It must apply the same ledger failure
+  failures. It must accept the optional execution points and file-change
+  trigger flag of each Rule Set member within the ledger's bounds and forward
+  them unchanged. It must apply the same ledger failure
   mapping and safe logging as attestation ingest, without persisting
   submissions, retrying, or following redirects.
 rationale: Senders need the registry's decision on each submitted rule or Rule Set version.

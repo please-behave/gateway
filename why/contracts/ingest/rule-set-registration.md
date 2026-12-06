@@ -20,6 +20,12 @@ with the ingest bounds in the request schema. The gateway rejects duplicate
 object keys and treats registered text as untrusted data, preserving its
 contents, including line endings.
 
+A member may also carry `execution_points`, a list of 1 to 64 distinct
+execution point names of 1 to 128 characters without NUL, and
+`file_change_triggers`, a boolean. Both are optional and independent. The
+gateway validates them by these bounds and forwards them unchanged; a
+registration without them stays valid.
+
 The gateway sends the validated commit and sets once to
 `POST /v1/rule-set-registrations` on the configured ledger, adding the
 authenticated `sender` to the JSON object. The ledger checks whether every

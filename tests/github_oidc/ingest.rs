@@ -774,6 +774,8 @@ async fn forwards_rule_sets_and_returns_all_ledger_outcomes_in_order() {
         "digest": outcome("created", "b")["digest"],
         "enabled": true
     }));
+    sets[0]["members"][0]["execution_points"] = json!(["check", "a".repeat(128)]);
+    sets[0]["members"][0]["file_change_triggers"] = json!(true);
     for id in ["unchanged", "conflict", "invalid_members"] {
         let mut set = if id == "invalid_members" {
             rejected.clone()
@@ -856,9 +858,31 @@ async fn rejects_invalid_rule_set_batches_without_forwarding() {
             outcome("created", "A")["digest"].clone(),
         ),
         ("/sets/0/members/0/enabled", json!("false")),
+        ("/sets/0/members/0/execution_points", json!([])),
+        (
+            "/sets/0/members/0/execution_points",
+            json!(["check", "check"]),
+        ),
+        (
+            "/sets/0/members/0/execution_points",
+            json!((0..65).map(|i| i.to_string()).collect::<Vec<_>>()),
+        ),
+        ("/sets/0/members/0/execution_points", json!([""])),
+        (
+            "/sets/0/members/0/execution_points",
+            json!(["a".repeat(129)]),
+        ),
+        ("/sets/0/members/0/execution_points", json!(["a\u{0}b"])),
+        ("/sets/0/members/0/execution_points", json!("check")),
+        ("/sets/0/members/0/file_change_triggers", json!("true")),
     ] {
         let mut batch = valid.clone();
-        *batch.pointer_mut(pointer).unwrap() = value;
+        if let Some(target) = batch.pointer_mut(pointer) {
+            *target = value;
+        } else {
+            let (parent, key) = pointer.rsplit_once('/').unwrap();
+            batch.pointer_mut(parent).unwrap()[key] = value;
+        }
         invalid.push(batch.to_string());
     }
     for pointer in ["", "/sets/0", "/sets/0/members/0"] {
