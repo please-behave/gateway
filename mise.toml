@@ -30,14 +30,14 @@ run = "cargo build --release --locked"
 
 [tasks.format]
 description = "Format Rust, Python and shell sources"
-run = ["cargo fmt --all", "ruff format", "git ls-files -z '*.sh' | xargs -0 -r shfmt -w"]
+run = ["cargo fmt --all", "ruff format", "git ls-files -z --cached --others --exclude-standard '*.sh' | xargs -0 -r sh -c 'for f; do [ ! -e \"$f\" ] || printf \"%s\\0\" \"$f\"; done' _ | xargs -0 -r shfmt -w"]
 
 [tasks.lint]
 description = "Format, then lint and type-check Rust and Python sources"
 run = [
   "mise run format",
   "cargo clippy --workspace --all-targets --locked -- -D warnings",
-  "git ls-files -z '*.py' | xargs -0 -r ruff check --config .ruff.toml --no-fix --no-cache --",
+  "git ls-files -z --cached --others --exclude-standard '*.py' | xargs -0 -r sh -c 'for f; do [ ! -e \"$f\" ] || printf \"%s\\0\" \"$f\"; done' _ | xargs -0 -r ruff check --config .ruff.toml --no-fix --no-cache --",
   "basedpyright --warnings",
 ]
 
