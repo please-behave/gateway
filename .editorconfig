@@ -13,10 +13,6 @@ indent_size = 2
 [*.md]
 trim_trailing_whitespace = false
 
-# Makefiles require tabs
-[Makefile]
-indent_style = tab
-
 # Rust and Python
 [*.{rs,py}]
 indent_size = 4
