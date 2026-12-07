@@ -7,6 +7,10 @@ on:
         description: Release a patch version even if no commit would raise the version, to test the release process
         type: boolean
         default: false
+      major:
+        description: Make the release planned from a 0.x version the major one, the deliberate step to 1.0.0; no effect from 1.x on
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -27,6 +31,7 @@ jobs:
     uses: christianpflugradt/repository-catalog/.github/workflows/release-plan.yml@682877b26b75f413ee16dad66cb786de1b252dcd # updates/workflows/release
     with:
       force: ${{ inputs.force }}
+      major: ${{ inputs.major }}
 
   release-readiness:
     name: Release Readiness
@@ -137,3 +142,4 @@ jobs:
           source-sha: ${{ needs.plan.outputs.source_sha }}
           gateway-url: ${{ secrets.GATEWAY_URL }}
           force: ${{ inputs.force }}
+          major: ${{ inputs.major }}
