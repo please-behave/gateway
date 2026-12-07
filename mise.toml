@@ -41,10 +41,6 @@ run = [
   "basedpyright --warnings",
 ]
 
-[tasks.verify]
-description = "Run the deterministic Please Behave checks and stop at the first blocker"
-run = "please run --at pre-push --checks-only --fail-fast"
-
 [tasks.setup]
 description = "Fetch locked Cargo dependencies for CI and offline Git hooks"
 run = "cargo fetch --locked"
