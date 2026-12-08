@@ -22,6 +22,6 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: christianpflugradt/repository-catalog/.github/workflows/rule-registration.yml@87945d058d9a06f059cbebbe5d6a9925f200fcb1
+    uses: christianpflugradt/repository-catalog/.github/workflows/rule-registration.yml@298d53f7578298bc7ad16176550eab5e25e902b6
     secrets:
       GATEWAY_URL: ${{ secrets.GATEWAY_URL }}
