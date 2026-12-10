@@ -6,10 +6,13 @@
   "extends": [
     "config:best-practices",
     "github>christianpflugradt/repository-catalog:renovate-governor",
-    "github>christianpflugradt/repository-catalog:renovate-content-aware",
-    ":maintainLockFilesDaily"
+    "github>christianpflugradt/repository-catalog:renovate-content-aware"
   ],
   "lockFileMaintenance": {
+    "enabled": true,
+    "extends": [
+      "schedule:daily"
+    ],
     "automerge": true
   },
   "platformAutomerge": false,
