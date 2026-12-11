@@ -1,5 +1,5 @@
 id = "rust-tests"
-version = "1.0"
+version = "1.1"
 name = "Rust tests"
 description = "All Rust unit, acceptance, documentation and compatibility tests pass"
 enabled = true
@@ -9,3 +9,15 @@ run_at = ["pre-push", "check"]
 resource = "cargo"
 command = "cargo --offline test --locked"
 timeout_seconds = 600
+
+[check.trigger]
+changed_files = [
+  "src/**",
+  "tests/**",
+  "Cargo.toml",
+  "Cargo.lock",
+  ".cargo/**",
+  "why/contracts/**",
+  "mise.toml",
+  ".please/checks/rust-tests/**",
+]

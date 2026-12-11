@@ -1,5 +1,5 @@
 id = "native-build"
-version = "1.0"
+version = "1.1"
 name = "Native build"
 description = "The release executable builds"
 enabled = true
@@ -9,3 +9,14 @@ run_at = ["pre-push", "check"]
 resource = "cargo"
 command = "cargo build --release --locked --offline"
 timeout_seconds = 600
+
+[check.trigger]
+changed_files = [
+  "src/**",
+  "Cargo.toml",
+  "Cargo.lock",
+  ".cargo/**",
+  "why/contracts/**",
+  "mise.toml",
+  ".please/checks/native-build/**",
+]
