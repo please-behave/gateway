@@ -2,9 +2,9 @@
 
 ## Why
 
-- `why/` is the source of truth for the gateway's behavior, responsibilities and decisions. Read `why/README.md` and the artifacts relevant to the task before implementation. Purpose, principles and direction of Please Behave are in the central Why repository (https://github.com/please-behave/why).
+- `why/` is the source of truth for the gateway's behavior, responsibilities and decisions. Purpose, principles and direction of Please Behave are in the central Why repository (https://github.com/please-behave/why).
 - Write requirements and decisions together with the code that implements them, and record only what holds in the medium term.
-- The `why` ruleset validates requirements, decisions and API contract indices against the Why specification and resolves the references between them. Declare every linked repository in `why/repository.yaml`. Update `why/README.md` when an artifact kind is added.
+- Update `why/README.md` when an artifact kind is added.
 - Define the contract and acceptance criteria before changing behavior. If artifacts conflict or code differs from them, investigate before proceeding. Never silently redefine behavior.
 
 ## Boundaries

@@ -24,10 +24,6 @@ gh = "2.106.1"
 "aqua:taiki-e/cargo-llvm-cov" = "0.9.3"
 "aqua:boyter/scc" = "4.1.0"
 
-[tasks.build]
-description = "Build the release executable"
-run = "cargo build --release --locked"
-
 [tasks.format]
 description = "Format Rust, Python and shell sources"
 run = ["cargo fmt --all", "ruff format", "git ls-files -z --cached --others --exclude-standard '*.sh' | xargs -0 -r sh -c 'for f; do [ ! -e \"$f\" ] || printf \"%s\\0\" \"$f\"; done' _ | xargs -0 -r shfmt -w"]
