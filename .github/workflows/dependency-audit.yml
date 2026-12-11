@@ -22,7 +22,7 @@ jobs:
         with:
           install_args: python rust cargo:cargo-audit
           experimental: true
-          version: 2026.12.2
+          version: 2026.12.3
       - name: Audit the Cargo dependencies
         uses: christianpflugradt/repository-catalog/actions/dependency-audit/cargo@fe6bcbe9515ad9afbd5c8c699db6af42e15cd7e1 # updates/actions/dependency-audit
         with:

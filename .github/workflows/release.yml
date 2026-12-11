@@ -72,7 +72,7 @@ jobs:
         with:
           install_args: python rust github:please-behave/cli
           experimental: true
-          version: 2026.12.2
+          version: 2026.12.3
       - name: Create the candidate directory
         run: mkdir -p dist
       - name: Set up Buildx
@@ -129,7 +129,7 @@ jobs:
         with:
           install_args: python node
           experimental: true
-          version: 2026.12.2
+          version: 2026.12.3
       - name: Verify complete release candidate evidence
         uses: christianpflugradt/repository-catalog/actions/release/evidence@e81d3baa789a6d40ba573331041b731e061a6200 # updates/actions/release
         with:
