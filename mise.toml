@@ -37,6 +37,7 @@ description = "Format, then lint and type-check Rust and Python sources"
 run = [
   "mise run format",
   "cargo clippy --workspace --all-targets --locked -- -D warnings",
+  "cargo-machete",
   "git ls-files -z --cached --others --exclude-standard '*.py' | xargs -0 -r sh -c 'for f; do [ ! -e \"$f\" ] || printf \"%s\\0\" \"$f\"; done' _ | xargs -0 -r ruff check --config .ruff.toml --no-fix --no-cache --",
   "basedpyright --warnings",
 ]
