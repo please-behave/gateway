@@ -7,7 +7,7 @@ API and the document's `schema_version` identifies the reported format.
 The gateway assigns the sender from the API key label or the verified GitHub OIDC
 repository, normalized to lowercase as `github.com/<owner>/<name>`.
 
-The gateway processes the request in this order. Error responses have empty bodies.
+The gateway processes the request in this order. Error responses have empty bodies and carry a reason (see [Reasons for rejections](#reasons-for-rejections)).
 
 1. Authenticate the bearer credential using the configured API key or GitHub
    OIDC method. A missing or invalid credential, including a GitHub OIDC token
@@ -100,3 +100,36 @@ execution points as non-empty strings of up to 128 characters without NUL
 characters. The gateway accepts attestations with the array omitted or empty
 and preserves the field and its values when forwarding the envelope. This
 extension retains the existing API and document format versions.
+
+## Reasons for rejections
+
+Every response that the gateway produces with a status other than `2xx`
+carries a reason in the response header `X-Reason`, except `401 Unauthorized`,
+which has none so that credentials cannot be probed. The bodies stay empty.
+A reason is a stable identifier of a case: lowercase letters, digits and
+underscores, starting with a letter, at most 64 characters. A code is never
+renamed or reused (why:DEC-0038). Every response also carries `X-Request-Id`,
+the ID that the gateway generates for the request and writes to its log; a
+value supplied by the client is ignored. Adding these headers is an additive
+change of version 1.
+
+| Status | `X-Reason` | Case |
+| --- | --- | --- |
+| `400` | `invalid_json` | The body is not strict JSON: malformed, with duplicate keys, or unreadable. |
+| `400` | `invalid_document` | The document violates its schema, supplies a sender, carries an invalid repository value, or has an invalid registration or batch structure. |
+| `400` | `target_unregistered` | The ledger rejected a validated deployment fact because the target is unregistered for the sender. |
+| `403` | `oidc_required` | An API key was used where GitHub OIDC is required. |
+| `403` | `repository_mismatch` | The document repository differs from the verified GitHub OIDC repository. |
+| `403` | `source_mismatch` | A registered item names a source other than the verified repository. |
+| `403` | `execution_point_not_allowed` | An API-key attestation has no execution points or one that is not allowed. |
+| `404` | `not_found` | The path is not supported. |
+| `405` | `method_not_allowed` | The method is not supported for the path. |
+| `408` | `request_timeout` | The request deadline expired before the gateway forwarded the request. |
+| `409` | `release_conflict` | The ledger reported a conflict for the release fact. |
+| `413` | `body_too_large` | The body exceeds the limit. |
+| `429` | `rate_limited` | The allowance is exhausted. |
+| `500` | `internal_error` | The gateway failed on its own. |
+| `502` | `ledger_unexpected_response` | The ledger answered with an unexpected status or an invalid receipt, or the answer could not be read. |
+| `503` | `ledger_unreachable` | The ledger could not be reached or returned a server error. |
+| `503` | `signing_keys_unavailable` | The GitHub OIDC signing keys could not be fetched. |
+| `504` | `ledger_timeout` | The connection or the ledger exchange exceeded its deadline. |

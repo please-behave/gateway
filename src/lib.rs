@@ -1,4 +1,8 @@
-use std::{env, net::SocketAddr, time::Duration};
+use std::{
+    env,
+    net::SocketAddr,
+    time::{Duration, Instant},
+};
 
 use anyhow::{Context, Result, bail};
 use axum::{
@@ -15,13 +19,18 @@ use tower_http::{
     request_id::{MakeRequestId, MakeRequestUuid},
     timeout::TimeoutLayer,
 };
+use tracing::Instrument;
+use tracing_subscriber::EnvFilter;
 
 mod github_oidc;
 mod ingest;
 mod ledger;
+mod reason;
 mod registration;
 
 pub use ingest::{IngestConfig, keygen};
+
+use reason::Reason;
 
 const DEFAULT_BIND_ADDR: &str = "0.0.0.0:8080";
 const DEFAULT_MAX_BODY_BYTES: usize = 1_048_576;
@@ -100,7 +109,7 @@ fn log_requests(router: Router) -> Router {
 }
 
 pub async fn run() -> Result<()> {
-    init_logging();
+    init_logging()?;
     let config = Config::from_env()?;
     let app = app(&config)?;
     #[cfg(unix)]
@@ -124,42 +133,84 @@ pub async fn run() -> Result<()> {
 
 async fn health(request: Request) -> Response {
     if request.method() != Method::GET {
-        return (StatusCode::METHOD_NOT_ALLOWED, [(ALLOW, "GET")]).into_response();
+        return ([(ALLOW, "GET")], Reason::MethodNotAllowed).into_response();
     }
 
     // Read the bounded body so the size limit also applies to chunked requests.
     match Bytes::from_request(request, &()).await {
         Ok(_) => StatusCode::NO_CONTENT.into_response(),
-        Err(error) => error.status().into_response(),
+        Err(error) => Reason::for_unreadable_body(error.status()).into_response(),
     }
 }
 
 async fn log_request(mut request: Request, next: Next) -> Response {
     let Some(request_id) = MakeRequestUuid.make_request_id(&request) else {
-        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        return Reason::InternalError.into_response();
     };
     let header = request_id.header_value().clone();
     request.headers_mut().insert("x-request-id", header.clone());
     request.extensions_mut().insert(request_id);
     let route = request.extensions().get::<MatchedPath>().cloned();
-    let mut response = next.run(request).await;
-    tracing::info!(
-        request_id = header.to_str().unwrap_or_default(),
-        route = route.as_ref().map(MatchedPath::as_str),
-        status = response.status().as_u16(),
-        "request completed"
-    );
-    response.headers_mut().insert("x-request-id", header);
-    response
+    let span = tracing::info_span!("request", request_id = header.to_str().unwrap_or_default());
+    let started = Instant::now();
+    async {
+        let mut response = next.run(request).await;
+        if !response.status().is_success()
+            && response.extensions().get::<Reason>().is_none()
+            && let Some(reason) = Reason::for_status(response.status())
+        {
+            reason.mark(&mut response);
+        }
+        log_completed(
+            route.as_ref().map(MatchedPath::as_str),
+            &response,
+            started.elapsed(),
+        );
+        response.headers_mut().insert("x-request-id", header);
+        response
+    }
+    .instrument(span)
+    .await
 }
 
-fn init_logging() {
+fn log_completed(route: Option<&str>, response: &Response, elapsed: Duration) {
+    macro_rules! completed {
+        ($level:expr) => {
+            tracing::event!(
+                $level,
+                route,
+                status = response.status().as_u16(),
+                duration_ms = u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX),
+                reason = response
+                    .extensions()
+                    .get::<Reason>()
+                    .map(|reason| reason.code()),
+                "request completed"
+            )
+        };
+    }
+    match response.status().as_u16() {
+        ..500 => completed!(tracing::Level::INFO),
+        502..=504 => completed!(tracing::Level::WARN),
+        _ => completed!(tracing::Level::ERROR),
+    }
+}
+
+fn init_logging() -> Result<()> {
+    let filter = match optional("GATEWAY_LOG")?.filter(|value| !value.trim().is_empty()) {
+        Some(directive) => EnvFilter::try_new(directive)
+            .context("GATEWAY_LOG must be a tracing filter directive, for example info")?,
+        None => EnvFilter::new("info"),
+    };
     tracing_subscriber::fmt()
         .json()
-        .with_writer(std::io::stderr)
-        .with_max_level(tracing::Level::INFO)
+        .flatten_event(true)
         .with_current_span(true)
+        .with_span_list(false)
+        .with_env_filter(filter)
+        .with_writer(std::io::stderr)
         .init();
+    Ok(())
 }
 
 async fn shutdown_signal(#[cfg(unix)] mut terminate: tokio::signal::unix::Signal) {
@@ -215,4 +266,88 @@ fn parse_ledger_url(value: &str) -> Result<reqwest::Url> {
         bail!(INVALID_URL);
     }
     reqwest::Url::parse(value).map_err(|_| anyhow::anyhow!(INVALID_URL))
+}
+
+#[cfg(test)]
+mod tests {
+    //! @verifies REQ-0022
+
+    use std::{
+        io::{self, Write},
+        sync::{Arc, Mutex},
+    };
+
+    use super::*;
+
+    #[derive(Clone, Default)]
+    struct Captured(Arc<Mutex<Vec<u8>>>);
+
+    impl Write for Captured {
+        fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
+            self.0
+                .lock()
+                .map_err(|_| io::Error::other("poisoned"))?
+                .write(buffer)
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    fn completed_line(response: &Response) -> serde_json::Value {
+        let captured = Captured::default();
+        let writer = captured.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .json()
+            .flatten_event(true)
+            .with_writer(move || writer.clone())
+            .finish();
+        tracing::subscriber::with_default(subscriber, || {
+            log_completed(Some("/route"), response, Duration::from_millis(7));
+        });
+        let bytes = captured.0.lock().unwrap().clone();
+        serde_json::from_slice(&bytes).unwrap()
+    }
+
+    #[test]
+    fn closes_a_request_at_the_level_of_its_status() {
+        for (status, level) in [
+            (200, "INFO"),
+            (400, "INFO"),
+            (401, "INFO"),
+            (429, "INFO"),
+            (499, "INFO"),
+            (500, "ERROR"),
+            (501, "ERROR"),
+            (502, "WARN"),
+            (503, "WARN"),
+            (504, "WARN"),
+            (505, "ERROR"),
+        ] {
+            let response = StatusCode::from_u16(status).unwrap().into_response();
+            let line = completed_line(&response);
+            assert_eq!(line["level"], level, "{status}");
+            assert_eq!(line["status"], status);
+            assert_eq!(line["route"], "/route");
+            assert_eq!(line["duration_ms"], 7);
+            assert_eq!(line["message"], "request completed");
+        }
+    }
+
+    #[test]
+    fn closes_a_request_with_the_reason_of_the_response() {
+        let line = completed_line(&Reason::InternalError.into_response());
+        assert_eq!(line["level"], "ERROR");
+        assert_eq!(line["reason"], "internal_error");
+        assert!(
+            completed_line(&StatusCode::OK.into_response())
+                .get("reason")
+                .is_none()
+        );
+        assert_eq!(
+            completed_line(&Reason::Unauthorized.into_response())["reason"],
+            "unauthorized"
+        );
+    }
 }

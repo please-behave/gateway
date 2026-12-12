@@ -37,4 +37,4 @@ An unexpected status or an invalid receipt returns `502 Bad Gateway`. The
 request deadline covers inbound processing and the complete ledger exchange.
 Expiry before forwarding returns `408 Request Timeout`. A connection timeout
 or expiry during forwarding returns `504 Gateway Timeout`. Connection
-establishment is capped at five seconds. Error responses have empty bodies.
+establishment is capped at five seconds. Error responses have empty bodies and carry a reason (see [Reasons for rejections](attestation.md#reasons-for-rejections)).

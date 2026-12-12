@@ -33,7 +33,7 @@ array in request order. Each entry has an `outcome` of `created`,
 `v1:sha256:` format. Repeating the same registration reports `unchanged` for already stored
 versions with the same digest. A conflict affects only the corresponding rule.
 
-Error bodies are empty.
+Error bodies are empty. Each error carries a reason, see [Reasons for rejections](attestation.md#reasons-for-rejections).
 
 | Status | Meaning |
 | --- | --- |

@@ -6,12 +6,16 @@ purpose: >-
 scope:
   - >-
     Sends one JSON request to the configured ledger endpoint without retrying
-    or following redirects.
+    or following redirects, with the request ID of the inbound request as
+    X-Request-Id.
   - >-
     Bounds connection establishment and the whole exchange, including the
     reading of the receipt.
   - >-
     Validates the ledger's receipt before relaying it.
+  - >-
+    Holds the one table of reason codes and sends the reason of a rejection
+    in the X-Reason response header, except for status 401.
   - >-
     Maps ledger failures to 503, 504 and 502 and logs 502 failures without the
     document or the ledger response body.
@@ -29,6 +33,7 @@ must_not:
     Persist anything it sends or receives.
 files:
   - src/ledger.rs
+  - src/reason.rs
 depends_on: []
 requirements:
   - REQ-0008
@@ -39,3 +44,5 @@ requirements:
   - REQ-0016
   - REQ-0018
   - REQ-0021
+  - REQ-0022
+  - REQ-0023

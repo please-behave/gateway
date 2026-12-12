@@ -1,4 +1,4 @@
-//! @verifies REQ-0003, REQ-0005, REQ-0006, REQ-0007, REQ-0011, REQ-0012, REQ-0013, REQ-0014, REQ-0015, REQ-0016, REQ-0017, REQ-0018
+//! @verifies REQ-0003, REQ-0005, REQ-0006, REQ-0007, REQ-0011, REQ-0012, REQ-0013, REQ-0014, REQ-0015, REQ-0016, REQ-0017, REQ-0018, REQ-0022
 
 use std::{sync::Mutex as StdMutex, time::Duration};
 
@@ -595,7 +595,7 @@ async fn unavailable_signing_keys_leave_readiness_and_api_key_ingest_operational
     let gateway = gateway(oidc, &ledger.url, 2, Duration::from_secs(2)).await;
 
     let token = fixture.token("example/project");
-    submit(
+    let unavailable = submit(
         &gateway,
         ATTESTATIONS,
         &token,
@@ -603,6 +603,7 @@ async fn unavailable_signing_keys_leave_readiness_and_api_key_ingest_operational
         StatusCode::SERVICE_UNAVAILABLE,
     )
     .await;
+    assert_eq!(unavailable["x-reason"], "signing_keys_unavailable");
     submit(
         &gateway,
         REGISTRATIONS,

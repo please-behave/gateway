@@ -20,12 +20,13 @@ The gateway is configured through environment variables. It exits before serving
 | `GATEWAY_BIND_ADDR` | no | `0.0.0.0:8080` | Socket address on which to listen. |
 | `GATEWAY_MAX_BODY_BYTES` | no | `1048576` | Positive maximum request-body size in bytes. |
 | `GATEWAY_REQUEST_TIMEOUT_MS` | no | `30000` | Positive maximum request duration in milliseconds, including authentication and the ledger exchange. Ledger connection establishment is also capped at five seconds. |
+| `GATEWAY_LOG` | no | `info` | Log filter in the [tracing filter syntax](https://docs.rs/tracing-subscriber/latest/tracing_subscriber/filter/struct.EnvFilter.html), for example `info` or `gateway=debug`. A value that cannot be parsed stops the start. |
 | `GATEWAY_API_KEYS` | no | empty | Comma-separated `<sender>:<SHA-256 hex hash>` entries. An empty or absent value disables API key authentication. |
 | `GATEWAY_GITHUB_OIDC_REPOSITORIES` | no | empty | Comma-separated GitHub OIDC allowlist of `<owner>/<name>` and `<owner>/*` entries, matched case-insensitively. The wildcard covers all repositories of the organization or personal account. An empty or absent value disables GitHub OIDC. |
 | `GATEWAY_GITHUB_OIDC_AUDIENCE` | with GitHub OIDC | — | Expected audience in the GitHub Actions token, compared exactly. |
 | `GATEWAY_RATE_LIMIT_PER_MINUTE` | no | `60` | Positive request allowance per API key or GitHub OIDC repository and gateway instance, shared across public ingest. Each 60-second window starts with the first request for that identity or with the first request after the previous window expires. |
 
-The gateway writes structured JSON logs to standard error. For each request it generates an ID, logs it and returns it in the `X-Request-Id` response header. The logs omit request credentials.
+The gateway writes structured JSON logs to standard error, one line per request with its route, status, duration and, for every status other than 2xx, a reason. For each request it generates an ID, returns it in the `X-Request-Id` response header, writes it as `span.request_id` on every line of the request and sends it to the ledger in `X-Request-Id`. Every response other than 2xx except 401 carries its reason in the `X-Reason` header ([codes](why/contracts/ingest/attestation.md#reasons-for-rejections)). The logs omit credentials, submitted documents and ledger response bodies.
 
 ## Ingest
 

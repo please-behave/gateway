@@ -8,7 +8,8 @@ as [attestations](attestation.md). A commit link associates earlier Git-hook
 runs with a commit (why:DEC-0031).
 
 Authentication, the shared rate limit, body size limits, and deadlines work as
-for [attestations](attestation.md). API keys and GitHub OIDC are both accepted.
+for [attestations](attestation.md). Error bodies are empty and each error carries a reason, see
+[Reasons for rejections](attestation.md#reasons-for-rejections). API keys and GitHub OIDC are both accepted.
 Invalid JSON, duplicate keys and schema violations, including a client-supplied
 sender, return an empty `400 Bad Request`. The gateway lowercases the validated
 repository. For GitHub OIDC, a mismatch between the normalized repository and

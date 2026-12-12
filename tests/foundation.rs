@@ -1,4 +1,4 @@
-//! @verifies REQ-0001, REQ-0002, REQ-0003, REQ-0004
+//! @verifies REQ-0001, REQ-0002, REQ-0003, REQ-0004, REQ-0022, REQ-0023
 
 mod support;
 

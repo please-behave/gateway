@@ -10,6 +10,7 @@ pub fn command(program: impl AsRef<OsStr>) -> Command {
         "GATEWAY_GITHUB_OIDC_AUDIENCE",
         "GATEWAY_GITHUB_OIDC_REPOSITORIES",
         "GATEWAY_LEDGER_URL",
+        "GATEWAY_LOG",
         "GATEWAY_MAX_BODY_BYTES",
         "GATEWAY_RATE_LIMIT_PER_MINUTE",
         "GATEWAY_REQUEST_TIMEOUT_MS",

@@ -1,10 +1,10 @@
-//! @verifies REQ-0002, REQ-0003, REQ-0005, REQ-0006, REQ-0007, REQ-0008, REQ-0009, REQ-0010, REQ-0013, REQ-0019, REQ-0020, REQ-0021
+//! @verifies REQ-0002, REQ-0003, REQ-0005, REQ-0006, REQ-0007, REQ-0008, REQ-0009, REQ-0010, REQ-0013, REQ-0019, REQ-0020, REQ-0021, REQ-0022, REQ-0023
 
 #[path = "support/ingest.rs"]
 mod fixtures;
 mod support;
 
-use fixtures::{LedgerStub, expect_status, post};
+use fixtures::{LedgerStub, expect_reason, expect_status, post};
 
 use std::{
     net::{SocketAddr, TcpListener},
@@ -75,10 +75,24 @@ fn forwards_one_canonical_envelope_with_only_the_authenticated_sender() {
     for header in &headers[1..] {
         let (name, _) = header.split_once(':').unwrap();
         assert!(
-            matches!(name, "host" | "content-length" | "content-type" | "accept"),
+            matches!(
+                name,
+                "host" | "content-length" | "content-type" | "accept" | "x-request-id"
+            ),
             "{header}"
         );
     }
+    let request_id = response
+        .lines()
+        .find_map(|line| line.strip_prefix("x-request-id: "))
+        .unwrap();
+    assert_ne!(request_id, "client-id");
+    assert!(
+        headers
+            .iter()
+            .any(|header| header == &format!("x-request-id: {request_id}")),
+        "{headers:?}"
+    );
     assert!(
         headers
             .iter()
@@ -661,14 +675,18 @@ fn rejected_and_incomplete_requests_never_reach_the_ledger() {
         "\"overall\":\"PASS\",",
         "\"overall\":\"PASS\",\"sender\":\"x\",",
     );
-    expect_status(&submit(&gateway, Some(FIRST_KEY), "", &impersonation), 400);
+    expect_reason(
+        &submit(&gateway, Some(FIRST_KEY), "", &impersonation),
+        400,
+        "invalid_document",
+    );
     let incomplete = request(
         gateway.address,
         &format!(
             "POST /v1/attestations HTTP/1.1\r\nHost: test\r\nConnection: close\r\nAuthorization: Bearer {FIRST_KEY}\r\nContent-Length: 3\r\n\r\n{{"
         ),
     );
-    expect_status(&incomplete, 408);
+    expect_reason(&incomplete, 408, "request_timeout");
     expect_status(&submit(&gateway, Some(FIRST_KEY), "", VALID), 429);
     assert!(ledger.requests.try_recv().is_err());
 }

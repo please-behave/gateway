@@ -12,7 +12,10 @@ use serde::{
 };
 use serde_json::{Map, Value};
 
-use crate::ledger::{MAX_LEDGER_BODY_BYTES, Receipt};
+use crate::{
+    ledger::{MAX_LEDGER_BODY_BYTES, Receipt},
+    reason::Reason,
+};
 
 #[derive(Clone, Copy)]
 pub(crate) enum RegistrationKind {
@@ -52,11 +55,11 @@ impl RegistrationKind {
         validator: &jsonschema::Validator,
         sender: &str,
         required_source: Option<&str>,
-    ) -> Result<(Vec<u8>, RegistrationReceipt), StatusCode> {
+    ) -> Result<(Vec<u8>, RegistrationReceipt), Reason> {
         let StrictJson(mut request) =
-            serde_json::from_slice(body).map_err(|_| StatusCode::BAD_REQUEST)?;
+            serde_json::from_slice(body).map_err(|_| Reason::InvalidJson)?;
         if !validator.is_valid(&request) {
-            return Err(StatusCode::BAD_REQUEST);
+            return Err(Reason::InvalidDocument);
         }
 
         let items = match self {
@@ -65,19 +68,19 @@ impl RegistrationKind {
             Self::Targets => &request["targets"],
         }
         .as_array()
-        .ok_or(StatusCode::BAD_REQUEST)?;
+        .ok_or(Reason::InvalidDocument)?;
         let has_source = !matches!(self, Self::Targets);
         if has_source && !items.iter().all(valid_source) {
-            return Err(StatusCode::BAD_REQUEST);
+            return Err(Reason::InvalidDocument);
         }
         let receipt = match self {
             Self::Rules => RegistrationReceipt::Rules(items.len()),
             Self::RuleSets => {
                 let mut member_counts = Vec::with_capacity(items.len());
                 for set in items {
-                    let members = set["members"].as_array().ok_or(StatusCode::BAD_REQUEST)?;
+                    let members = set["members"].as_array().ok_or(Reason::InvalidDocument)?;
                     if !members.iter().all(valid_source) {
-                        return Err(StatusCode::BAD_REQUEST);
+                        return Err(Reason::InvalidDocument);
                     }
                     member_counts.push(members.len());
                 }
@@ -88,7 +91,7 @@ impl RegistrationKind {
                     .iter()
                     .map(|target| target["name"].as_str().map(str::to_owned))
                     .collect::<Option<_>>()
-                    .ok_or(StatusCode::BAD_REQUEST)?,
+                    .ok_or(Reason::InvalidDocument)?,
             ),
         };
 
@@ -98,16 +101,16 @@ impl RegistrationKind {
                 .iter()
                 .any(|item| item["source"].as_str() != Some(source))
         {
-            return Err(StatusCode::FORBIDDEN);
+            return Err(Reason::SourceMismatch);
         }
         request
             .as_object_mut()
-            .ok_or(StatusCode::BAD_REQUEST)?
+            .ok_or(Reason::InvalidDocument)?
             .insert("sender".into(), sender.into());
 
-        let body = serde_json::to_vec(&request).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        let body = serde_json::to_vec(&request).map_err(|_| Reason::InternalError)?;
         if body.len() > MAX_LEDGER_BODY_BYTES {
-            return Err(StatusCode::PAYLOAD_TOO_LARGE);
+            return Err(Reason::BodyTooLarge);
         }
         Ok((body, receipt))
     }

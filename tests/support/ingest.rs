@@ -127,6 +127,20 @@ pub(crate) fn post(
     )
 }
 
+pub(crate) fn header<'a>(response: &'a str, name: &str) -> Option<&'a str> {
+    let head = response.split_once("\r\n\r\n")?.0;
+    head.lines()
+        .find_map(|line| line.strip_prefix(&format!("{name}: ")))
+}
+
+fn is_reason_syntax(value: &str) -> bool {
+    value.len() <= 64
+        && value.starts_with(|first: char| first.is_ascii_lowercase())
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
+}
+
 pub(crate) fn expect_status(response: &str, status: u16) {
     assert!(
         response.starts_with(&format!("HTTP/1.1 {status} ")),
@@ -135,5 +149,16 @@ pub(crate) fn expect_status(response: &str, status: u16) {
     if status >= 400 {
         assert_eq!(response.split_once("\r\n\r\n").unwrap().1, "", "{response}");
     }
+    match (status, header(response, "x-reason")) {
+        (401, reason) => assert_eq!(reason, None, "{response}"),
+        (400.., Some(reason)) => assert!(is_reason_syntax(reason), "{response}"),
+        (400.., None) => panic!("missing X-Reason: {response}"),
+        (_, reason) => assert_eq!(reason, None, "{response}"),
+    }
     assert!(response.contains("\r\nx-request-id: "), "{response}");
+}
+
+pub(crate) fn expect_reason(response: &str, status: u16, reason: &str) {
+    expect_status(response, status);
+    assert_eq!(header(response, "x-reason"), Some(reason), "{response}");
 }

@@ -29,6 +29,7 @@ use crate::{
     github_oidc::{self, AuthenticationError, GitHubOidc, GitHubOidcConfig},
     ledger::{AttestationReceipt, FactReceipt, Ledger, MAX_LEDGER_BODY_BYTES, Receipt},
     optional, positive,
+    reason::Reason,
     registration::{RegistrationKind, StrictJson},
 };
 
@@ -387,7 +388,7 @@ async fn admit(
             Ok(sender) => Arc::from(sender),
             Err(AuthenticationError::Unauthorized) => return unauthorized(),
             Err(AuthenticationError::SigningKeysUnavailable) => {
-                return StatusCode::SERVICE_UNAVAILABLE.into_response();
+                return Reason::SigningKeysUnavailable.into_response();
             }
         };
         let allowance = lock(&state.repository_windows).admit(&sender, state.requests_per_minute);
@@ -404,14 +405,10 @@ async fn admit(
         (Arc::clone(&active.key.sender.0), false, allowance)
     };
     if let Err(seconds) = allowance {
-        return (
-            StatusCode::TOO_MANY_REQUESTS,
-            [(RETRY_AFTER, seconds.to_string())],
-        )
-            .into_response();
+        return ([(RETRY_AFTER, seconds.to_string())], Reason::RateLimited).into_response();
     }
     if oidc_required && !github_oidc {
-        return StatusCode::FORBIDDEN.into_response();
+        return Reason::OidcRequired.into_response();
     }
     request.headers_mut().remove(AUTHORIZATION);
     request.extensions_mut().insert(Admitted {
@@ -421,13 +418,13 @@ async fn admit(
     });
     let response = next.run(request).await;
     if response.status() == StatusCode::PAYLOAD_TOO_LARGE {
-        return StatusCode::PAYLOAD_TOO_LARGE.into_response();
+        return Reason::BodyTooLarge.into_response();
     }
     response
 }
 
 fn unauthorized() -> Response {
-    (StatusCode::UNAUTHORIZED, [(WWW_AUTHENTICATE, "Bearer")]).into_response()
+    ([(WWW_AUTHENTICATE, "Bearer")], Reason::Unauthorized).into_response()
 }
 
 async fn attest(
@@ -438,10 +435,10 @@ async fn attest(
 ) -> Response {
     let bytes = match read_body(request, admitted.deadline).await {
         Ok(bytes) => bytes,
-        Err(status) => return status.into_response(),
+        Err(reason) => return reason.into_response(),
     };
     let Ok(Json::<serde_json::Value>(mut attestation)) = Json::from_bytes(&bytes) else {
-        return StatusCode::BAD_REQUEST.into_response();
+        return Reason::InvalidJson.into_response();
     };
     if !admitted.github_oidc
         && let Some(fields) = attestation.as_object_mut()
@@ -451,10 +448,10 @@ async fn attest(
             .or_insert_with(|| serde_json::Value::Array(Vec::new()));
     }
     if !state.validator.is_valid(&attestation) {
-        return StatusCode::BAD_REQUEST.into_response();
+        return Reason::InvalidDocument.into_response();
     }
     let Some(attestation) = normalize_repository(attestation) else {
-        return StatusCode::BAD_REQUEST.into_response();
+        return Reason::InvalidDocument.into_response();
     };
     let authorized = match admitted.required_repository() {
         Some(repository) => attestation["repository"].as_str() == Some(repository),
@@ -471,10 +468,15 @@ async fn attest(
             }),
     };
     if !authorized {
-        return StatusCode::FORBIDDEN.into_response();
+        return if admitted.github_oidc {
+            Reason::RepositoryMismatch
+        } else {
+            Reason::ExecutionPointNotAllowed
+        }
+        .into_response();
     }
     if Deadline::now() >= admitted.deadline {
-        return StatusCode::REQUEST_TIMEOUT.into_response();
+        return Reason::RequestTimeout.into_response();
     }
 
     let envelope = std::collections::BTreeMap::from([
@@ -500,7 +502,7 @@ async fn register(
 ) -> Response {
     let bytes = match read_body(request, admitted.deadline).await {
         Ok(bytes) => bytes,
-        Err(status) => return status.into_response(),
+        Err(reason) => return reason.into_response(),
     };
     let validator = match kind {
         RegistrationKind::Rules => &state.registration_validator,
@@ -514,10 +516,10 @@ async fn register(
         admitted.required_repository(),
     ) {
         Ok(envelope) => envelope,
-        Err(status) => return status.into_response(),
+        Err(reason) => return reason.into_response(),
     };
     if Deadline::now() >= admitted.deadline {
-        return StatusCode::REQUEST_TIMEOUT.into_response();
+        return Reason::RequestTimeout.into_response();
     }
 
     let request = state
@@ -537,10 +539,10 @@ async fn record_fact(
 ) -> Response {
     let bytes = match read_body(request, admitted.deadline).await {
         Ok(bytes) => bytes,
-        Err(status) => return status.into_response(),
+        Err(reason) => return reason.into_response(),
     };
     let Ok(StrictJson(mut fact)) = serde_json::from_slice(&bytes) else {
-        return StatusCode::BAD_REQUEST.into_response();
+        return Reason::InvalidJson.into_response();
     };
     let validator = match receipt {
         FactReceipt::CommitLink => &state.commit_link_validator,
@@ -548,11 +550,11 @@ async fn record_fact(
         FactReceipt::Deployment => &state.deployment_validator,
     };
     if !validator.is_valid(&fact) {
-        return StatusCode::BAD_REQUEST.into_response();
+        return Reason::InvalidDocument.into_response();
     }
     if matches!(receipt, FactReceipt::CommitLink) {
         let Some(normalized) = normalize_repository(fact) else {
-            return StatusCode::BAD_REQUEST.into_response();
+            return Reason::InvalidDocument.into_response();
         };
         fact = normalized;
     }
@@ -560,10 +562,10 @@ async fn record_fact(
         && let Some(repository) = admitted.required_repository()
         && fact["repository"].as_str() != Some(repository)
     {
-        return StatusCode::FORBIDDEN.into_response();
+        return Reason::RepositoryMismatch.into_response();
     }
     if Deadline::now() >= admitted.deadline {
-        return StatusCode::REQUEST_TIMEOUT.into_response();
+        return Reason::RequestTimeout.into_response();
     }
 
     fact["sender"] = admitted.sender.as_ref().into();
@@ -574,10 +576,10 @@ async fn record_fact(
     Ledger::deliver(request, admitted.deadline, &request_id, receipt).await
 }
 
-async fn read_body(request: Request, deadline: Deadline) -> Result<Bytes, StatusCode> {
+async fn read_body(request: Request, deadline: Deadline) -> Result<Bytes, Reason> {
     match timeout_at(deadline, Bytes::from_request(request, &())).await {
         Ok(Ok(bytes)) => Ok(bytes),
-        Ok(Err(error)) => Err(error.status()),
-        Err(_) => Err(StatusCode::REQUEST_TIMEOUT),
+        Ok(Err(error)) => Err(Reason::for_unreadable_body(error.status())),
+        Err(_) => Err(Reason::RequestTimeout),
     }
 }

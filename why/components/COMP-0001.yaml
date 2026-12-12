@@ -12,8 +12,11 @@ scope:
   - >-
     Applies the configured request body size and request time bounds.
   - >-
-    Emits structured request logs with a request identifier and shuts the
-    process down gracefully.
+    Emits structured request logs with a request identifier, the outcome and
+    the reason of a rejection, and shuts the process down gracefully.
+  - >-
+    Reports the reason of every rejection it produces itself in the X-Reason
+    response header, except for status 401.
   - >-
     Provides the command line entry points that serve requests and generate an
     API key.
@@ -40,3 +43,5 @@ requirements:
   - REQ-0003
   - REQ-0004
   - REQ-0010
+  - REQ-0022
+  - REQ-0023

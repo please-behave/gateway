@@ -1,4 +1,4 @@
-//! @verifies REQ-0002, REQ-0003, REQ-0006, REQ-0010, REQ-0011, REQ-0012, REQ-0013, REQ-0014, REQ-0015, REQ-0016, REQ-0017, REQ-0018, REQ-0021
+//! @verifies REQ-0002, REQ-0003, REQ-0006, REQ-0010, REQ-0011, REQ-0012, REQ-0013, REQ-0014, REQ-0015, REQ-0016, REQ-0017, REQ-0018, REQ-0021, REQ-0022, REQ-0023
 
 use super::{
     ATTESTATIONS, INVALID, REPOSITORY, Server, SigningFixture, ingest_config, key_endpoint,
@@ -940,5 +940,129 @@ async fn rejects_invalid_rule_set_ledger_receipts() {
             502,
         );
         assert!(ledger.requests.try_recv().is_ok());
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn reports_the_reasons_of_oidc_rejections_and_relayed_ledger_verdicts() {
+    let ledger = LedgerStub::reply(201, RECEIPT);
+    let gateway = start_gateway(8, 4096, 1000, ledger.address).await;
+    let token = Some(gateway.token.as_str());
+    let other = VALID.replace("example/project", "example/other");
+    fixtures::expect_reason(
+        &submit(&gateway, token, "", &other),
+        403,
+        "repository_mismatch",
+    );
+    let mut batch = registration();
+    batch["rules"][0]["source"] = json!("github.com/example/other");
+    fixtures::expect_reason(
+        &post(&gateway, REGISTRATION_PATH, token, "", &batch.to_string()),
+        403,
+        "source_mismatch",
+    );
+    fixtures::expect_reason(
+        &post(
+            &gateway,
+            RELEASE_PATH,
+            token,
+            "",
+            &RELEASE.replace("project", "other"),
+        ),
+        403,
+        "repository_mismatch",
+    );
+    fixtures::expect_reason(
+        &post(&gateway, RELEASE_PATH, token, "", "{"),
+        400,
+        "invalid_json",
+    );
+    fixtures::expect_reason(
+        &post(&gateway, RELEASE_PATH, token, "", "{}"),
+        400,
+        "invalid_document",
+    );
+    assert!(ledger.requests.try_recv().is_err());
+
+    let ledger = LedgerStub::reply(400, "");
+    let gateway = start_gateway(1, 4096, 1000, ledger.address).await;
+    fixtures::expect_reason(
+        &post(
+            &gateway,
+            DEPLOYMENT_PATH,
+            Some(&gateway.token),
+            "",
+            DEPLOYMENT,
+        ),
+        400,
+        "target_unregistered",
+    );
+
+    let ledger = LedgerStub::reply(409, r#"{"outcome":"conflict"}"#);
+    let gateway = start_gateway(1, 4096, 1000, ledger.address).await;
+    let conflict = post(&gateway, RELEASE_PATH, Some(&gateway.token), "", RELEASE);
+    assert!(conflict.starts_with("HTTP/1.1 409 "), "{conflict}");
+    assert_eq!(
+        fixtures::header(&conflict, "x-reason"),
+        Some("release_conflict")
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn sends_the_request_id_of_the_gateway_to_the_ledger_for_every_exchange() {
+    let link = json!({
+        "repository": REPOSITORY,
+        "commit": RELEASE_COMMIT,
+        "run_ids": ["550e8400-e29b-41d4-a716-446655440000"],
+    })
+    .to_string();
+    let registered = json!({"outcomes": [outcome("created", "a")]}).to_string();
+    let created = r#"{"outcome":"created"}"#;
+    for (path, body, status, receipt) in [
+        (
+            "/v1/attestations",
+            VALID.to_owned(),
+            201,
+            RECEIPT.to_owned(),
+        ),
+        ("/v1/commit-links", link, 201, String::new()),
+        (RELEASE_PATH, RELEASE.to_owned(), 201, created.to_owned()),
+        (
+            DEPLOYMENT_PATH,
+            DEPLOYMENT.to_owned(),
+            201,
+            created.to_owned(),
+        ),
+        (
+            REGISTRATION_PATH,
+            registration().to_string(),
+            200,
+            registered,
+        ),
+        (
+            TARGETS_PATH,
+            TARGETS.to_owned(),
+            200,
+            TARGETS_RECEIPT.to_owned(),
+        ),
+    ] {
+        let ledger = LedgerStub::reply(status, &receipt);
+        let gateway = start_gateway(1, 4096, 1000, ledger.address).await;
+        let response = post(
+            &gateway,
+            path,
+            Some(&gateway.token),
+            "X-Request-Id: client-id\r\n",
+            &body,
+        );
+        expect_status(&response, status);
+        let request_id = fixtures::header(&response, "x-request-id").unwrap();
+        assert_ne!(request_id, "client-id");
+        let (headers, _) = ledger.requests.try_recv().unwrap();
+        let sent: Vec<_> = headers
+            .iter()
+            .filter(|header| header.starts_with("x-request-id: "))
+            .collect();
+        assert_eq!(sent, [&format!("x-request-id: {request_id}")], "{path}");
     }
 }

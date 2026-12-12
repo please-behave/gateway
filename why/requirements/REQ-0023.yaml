@@ -1,0 +1,15 @@
+id: REQ-0023
+name: Correlate requests with the ledger
+area: operations
+description: >-
+  The gateway must cover the handling of each request in a span with the
+  field request_id, the ID it generates and returns in X-Request-Id, so that
+  every log line written while the request is handled carries it and events
+  do not repeat it. A request ID supplied by the client must stay ignored.
+  The gateway must send the same ID as X-Request-Id on every request it sends
+  to the ledger.
+rationale: >-
+  Joining the logs of the gateway and the ledger follows one request through
+  both components.
+decisions:
+  - why:DEC-0038

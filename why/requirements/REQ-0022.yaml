@@ -1,0 +1,19 @@
+id: REQ-0022
+name: Report rejection reasons and log requests by outcome
+area: operations
+description: >-
+  The gateway must give every response it produces with a status other than
+  2xx a reason code from one table, and send it in the response header
+  X-Reason, except for status 401, which stays without a reason so that
+  credentials cannot be probed. The line that closes a request must carry the
+  route, the status, the duration in milliseconds and, for every non-2xx
+  response, the reason, at the level of the logging decision. The log filter
+  comes from GATEWAY_LOG with the default info, and a value that cannot be
+  parsed must fail the start with a message that names the variable. Status
+  codes and response bodies do not change.
+rationale: >-
+  A rejected delivery is diagnosable by the client and by the operator
+  without access to the submitted document, and alerting can rely on levels
+  that mean the same in every component.
+decisions:
+  - why:DEC-0038

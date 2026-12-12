@@ -10,7 +10,7 @@ use reqwest::{Client, RequestBuilder, Url};
 use tokio::time::{Instant, timeout_at};
 use tower_http::request_id::RequestId;
 
-use crate::{Config, parse_ledger_url};
+use crate::{Config, parse_ledger_url, reason::Reason};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_RECEIPT_BYTES: usize = 1024;
@@ -49,9 +49,10 @@ impl Ledger {
         request_id: &RequestId,
         receipt: impl Receipt,
     ) -> Response {
-        timeout_at(deadline, send(request, request_id, receipt))
+        let request = request.header("x-request-id", request_id.header_value().clone());
+        timeout_at(deadline, send(request, receipt))
             .await
-            .unwrap_or_else(|_| StatusCode::GATEWAY_TIMEOUT.into_response())
+            .unwrap_or_else(|_| Reason::LedgerTimeout.into_response())
     }
 }
 
@@ -64,43 +65,38 @@ pub(crate) trait Receipt {
     fn decode(self, status: StatusCode, body: &[u8]) -> Option<Response>;
 }
 
-async fn send<R: Receipt>(request: RequestBuilder, request_id: &RequestId, receipt: R) -> Response {
-    let request_id = request_id.header_value().to_str().unwrap_or_default();
+async fn send<R: Receipt>(request: RequestBuilder, receipt: R) -> Response {
     let response = match request.send().await {
         Ok(response) => response,
-        Err(error) if error.is_timeout() => return StatusCode::GATEWAY_TIMEOUT.into_response(),
-        Err(error) if error.is_connect() => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
+        Err(error) if error.is_timeout() => return Reason::LedgerTimeout.into_response(),
+        Err(error) if error.is_connect() => return Reason::LedgerUnreachable.into_response(),
         Err(_) => {
-            tracing::warn!(request_id, "unreadable ledger response");
-            return StatusCode::BAD_GATEWAY.into_response();
+            tracing::warn!("unreadable ledger response");
+            return Reason::LedgerUnexpectedResponse.into_response();
         }
     };
     let status = response.status();
     if status.is_server_error() {
-        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+        return Reason::LedgerUnreachable.into_response();
     }
     if !receipt.accepts_status(status) {
-        tracing::warn!(
-            request_id,
-            ledger_status = status.as_u16(),
-            "unexpected ledger status"
-        );
-        return StatusCode::BAD_GATEWAY.into_response();
+        tracing::warn!(ledger_status = status.as_u16(), "unexpected ledger status");
+        return Reason::LedgerUnexpectedResponse.into_response();
     }
 
     match read_receipt(response, receipt.max_bytes()).await {
         Ok(Some(body)) => match receipt.decode(status, &body) {
             Some(response) => response,
-            None => invalid_receipt::<R>(request_id),
+            None => invalid_receipt::<R>(),
         },
-        Err(error) if error.is_timeout() => StatusCode::GATEWAY_TIMEOUT.into_response(),
-        _ => invalid_receipt::<R>(request_id),
+        Err(error) if error.is_timeout() => Reason::LedgerTimeout.into_response(),
+        _ => invalid_receipt::<R>(),
     }
 }
 
-fn invalid_receipt<R: Receipt>(request_id: &str) -> Response {
-    tracing::warn!(request_id, "{}", R::INVALID_MESSAGE);
-    StatusCode::BAD_GATEWAY.into_response()
+fn invalid_receipt<R: Receipt>() -> Response {
+    tracing::warn!("{}", R::INVALID_MESSAGE);
+    Reason::LedgerUnexpectedResponse.into_response()
 }
 
 async fn read_receipt(
@@ -190,7 +186,10 @@ impl Receipt for FactReceipt {
 
     fn decode(self, status: StatusCode, body: &[u8]) -> Option<Response> {
         if matches!(self, Self::CommitLink) || status == StatusCode::BAD_REQUEST {
-            return body.is_empty().then(|| status.into_response());
+            return body.is_empty().then(|| match status {
+                StatusCode::BAD_REQUEST => Reason::TargetUnregistered.into_response(),
+                _ => status.into_response(),
+            });
         }
         let receipt: FactOutcome = serde_json::from_slice(body).ok()?;
         let expected = match receipt.outcome {
@@ -198,7 +197,13 @@ impl Receipt for FactReceipt {
             FactOutcomeKind::Unchanged => StatusCode::OK,
             FactOutcomeKind::Conflict => StatusCode::CONFLICT,
         };
-        (status == expected).then(|| (status, Json(receipt)).into_response())
+        (status == expected).then(|| {
+            let mut response = (status, Json(receipt)).into_response();
+            if status == StatusCode::CONFLICT {
+                Reason::ReleaseConflict.mark(&mut response);
+            }
+            response
+        })
     }
 }
 
