@@ -3,7 +3,7 @@ include = [
   "git::https://github.com/christianpflugradt/repository-catalog.git//rulesets/security/mise.toml?ref=6667a4ce7dc8490e1b48fd57994e054c458b45ca",
   "git::https://github.com/christianpflugradt/repository-catalog.git//rulesets/open-source-software/mise.toml?ref=e31584132bfce102ba5865e59f77fc6c683aa818",
   "git::https://github.com/christianpflugradt/repository-catalog.git//rulesets/releasable-open-source-software/mise.toml?ref=de980842d105212299837d388cbfd71ed59ef800",
-  "git::https://github.com/why-first/why-rules.git//rulesets/why/mise.toml?ref=13b8e8183eab66182a2fa7ecb84478df48885452",
+  "git::https://github.com/why-first/why-rules.git//rulesets/why/mise.toml?ref=eafb2c59898af3830ca606ec52fc10f19e47b135",
   "git::https://github.com/christianpflugradt/repository-catalog.git//rulesets/python/mise.toml?ref=6ed3176e5552b68fa525cd6e2e5bdfc57ff7ab47",
   "git::https://github.com/christianpflugradt/repository-catalog.git//rulesets/rust/mise.toml?ref=49b87aad4e2d303c3ea21f5d18cb20d0143f7ac3",
 ]
