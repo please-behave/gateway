@@ -7,7 +7,8 @@ description: >-
   configured ledger. It must return one validated ledger outcome per
   submitted rule or Rule Set in request order. Each outcome includes a digest
   or, for a Rule Set with unresolved or mismatching members, the list of member
-  failures. It must accept the optional execution points and file-change
+  failures. A digest must have the second digest scheme's `v2:sha256:` format;
+  a receipt with another digest must be rejected as a bad gateway. It must accept the optional execution points and file-change
   trigger flag of each Rule Set member within the ledger's bounds and forward
   them unchanged. It must apply the same ledger failure
   mapping and safe logging as attestation ingest, without persisting
@@ -17,5 +18,6 @@ decisions:
   - DEC-0001
   - DEC-0002
   - DEC-0007
-  - why:DEC-0012
-  - why:DEC-0017
+  - why:DEC-0040
+  - why:DEC-0041
+  - why:DEC-0042

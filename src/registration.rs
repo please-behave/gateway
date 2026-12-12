@@ -212,7 +212,7 @@ fn valid_outcome(value: &Value) -> bool {
     ) && outcome
         .get("digest")
         .and_then(Value::as_str)
-        .and_then(|digest| digest.strip_prefix("v1:sha256:"))
+        .and_then(|digest| digest.strip_prefix("v2:sha256:"))
         .is_some_and(|hex| {
             hex.len() == 64
                 && hex
@@ -236,7 +236,7 @@ impl<'de> Visitor<'de> for JsonVisitor {
     type Value = StrictJson;
 
     fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("a JSON string, boolean, unsigned integer, array or object")
+        formatter.write_str("a JSON string, boolean, signed 64-bit integer, array or object")
     }
 
     fn visit_str<E: Error>(self, value: &str) -> Result<StrictJson, E> {
@@ -244,6 +244,10 @@ impl<'de> Visitor<'de> for JsonVisitor {
     }
 
     fn visit_bool<E: Error>(self, value: bool) -> Result<StrictJson, E> {
+        Ok(StrictJson(value.into()))
+    }
+
+    fn visit_i64<E: Error>(self, value: i64) -> Result<StrictJson, E> {
         Ok(StrictJson(value.into()))
     }
 

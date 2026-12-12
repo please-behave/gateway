@@ -48,7 +48,7 @@
               "version": {
                 "type": "string",
                 "maxLength": 64,
-                "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?![\\s\\S])"
+                "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(\\.(0|[1-9][0-9]*))?(?![\\s\\S])"
               },
               "digest": { "type": "string", "minLength": 1, "maxLength": 128, "not": { "pattern": "\\u0000" } }
             }
@@ -93,7 +93,7 @@
         "version": {
           "type": "string",
           "maxLength": 64,
-          "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?![\\s\\S])"
+          "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(\\.(0|[1-9][0-9]*))?(?![\\s\\S])"
         },
         "execution_points": {
           "type": "array",

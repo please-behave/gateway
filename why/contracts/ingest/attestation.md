@@ -75,9 +75,12 @@ as defined by why:DEC-0010. All three are required when `rule` is present.
 The source and path are each bounded to 256 characters, and the rule ID to 128.
 
 An identity may also carry `version` and `digest`. These fields must appear
-together. A version is at most 64 characters and has the form `A.B`, where
+together. A version is at most 64 characters and has the form `A.B` or `A.B.C`, where
 each part is a non-negative decimal integer with no leading zeros
-(why:DEC-0011). The digest is a string of at most 128 characters. All fields
+(why:DEC-0039). The digest is a string of at most 128 characters. The gateway
+does not check its scheme: a `v1:sha256:` digest of an earlier CLI and a
+`v2:sha256:` digest are both accepted and forwarded unchanged
+(why:DEC-0042). All fields
 must be non-empty and contain no NUL characters. Unknown fields are rejected.
 
 This optional extension retains the existing API and document format versions.
@@ -92,8 +95,8 @@ The optional `rule_sets` array reports the Rule Sets bound during the run
 a host and no port. The path is the repository-relative directory, with
 `.` for the repository root. Source and path are each at most 256 characters.
 The ID consists of 1 to 128 ASCII letters, digits, underscores or hyphens.
-The version follows the same `A.B` syntax and 64-character limit as rule
-metadata. Unknown fields are rejected.
+The version follows the same `A.B` or `A.B.C` syntax and 64-character limit
+as rule metadata. Unknown fields are rejected.
 
 The array may contain up to 100 bindings. Each binding reports 1 to 64
 execution points as non-empty strings of up to 128 characters without NUL

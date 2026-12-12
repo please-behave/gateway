@@ -20,7 +20,7 @@
     "rule": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["source", "path", "id", "version", "kind", "knowledge"],
+      "required": ["source", "path", "id", "version", "kind", "definition", "files", "knowledge"],
       "properties": {
         "source": {
           "$ref": "#/$defs/text",
@@ -49,13 +49,16 @@
         "version": {
           "type": "string",
           "maxLength": 64,
-          "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?![\\s\\S])"
+          "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(\\.(0|[1-9][0-9]*))?(?![\\s\\S])"
         },
         "kind": { "enum": ["check", "review"] },
         "name": { "$ref": "#/$defs/text", "maxLength": 80 },
         "description": { "$ref": "#/$defs/text", "maxLength": 65536 },
         "blocking": { "type": "boolean" },
         "prompt": { "$ref": "#/$defs/text", "maxLength": 32768 },
+        "definition": { "$ref": "#/$defs/definitionObject" },
+        "files": { "$ref": "#/$defs/fileMap" },
+        "shared_files": { "$ref": "#/$defs/fileMap" },
         "knowledge": { "$ref": "#/$defs/knowledge" }
       },
       "if": { "properties": { "kind": { "const": "review" } } },
@@ -63,6 +66,31 @@
       "else": { "not": { "anyOf": [{ "required": ["blocking"] }, { "required": ["prompt"] }] } }
     },
     "text": { "type": "string", "not": { "pattern": "\\u0000" } },
+    "fileMap": {
+      "type": "object",
+      "maxProperties": 4096,
+      "propertyNames": {
+        "minLength": 1,
+        "maxLength": 256,
+        "pattern": "^(?!(?:\\.|\\.\\.)(?:/|(?![\\s\\S])))[^/\\\\\\u0000]+(?:/(?!(?:\\.|\\.\\.)(?:/|(?![\\s\\S])))[^/\\\\\\u0000]+)*(?![\\s\\S])"
+      },
+      "additionalProperties": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}(?![\\s\\S])" }
+    },
+    "definitionObject": {
+      "type": "object",
+      "maxProperties": 256,
+      "propertyNames": { "maxLength": 256 },
+      "additionalProperties": { "$ref": "#/$defs/definitionValue" }
+    },
+    "definitionValue": {
+      "anyOf": [
+        { "type": "string", "maxLength": 65536 },
+        { "type": "boolean" },
+        { "type": "integer", "minimum": -9223372036854775808, "maximum": 9223372036854775807 },
+        { "type": "array", "maxItems": 1024, "items": { "$ref": "#/$defs/definitionValue" } },
+        { "$ref": "#/$defs/definitionObject" }
+      ]
+    },
     "knowledgeText": { "$ref": "#/$defs/text", "minLength": 1, "maxLength": 65536 },
     "knowledgeList": {
       "type": "array",

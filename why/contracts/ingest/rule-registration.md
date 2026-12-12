@@ -4,10 +4,23 @@ Send JSON matching the [request schema](rule-registration.schema.json) to
 `POST /v1/rule-registrations` with `Authorization: Bearer <credential>`. The
 `commit` is the Git object ID of the registering revision. Rules are identified
 by normalized Git host and path, repository-relative rule directory (`.` for
-the root), source-local ID and owner-assigned version (why:DEC-0010 and
-why:DEC-0011). The gateway checks that the source starts with a Git host
+the root), source-local ID and owner-assigned version in the form `A.B` or
+`A.B.C` of at most 64 characters (why:DEC-0010 and why:DEC-0039). The gateway checks that the source starts with a Git host
 without a port. Reviews supply their effective blocking value and the prompt
 before parameter substitution.
+
+Each rule carries its complete parsed `definition` and a `files` object that
+maps each tracked file path of the rule directory to its `sha256:` content
+hash, even when it is empty. The optional `shared_files` object does the same
+for the shared files outside the rule directory (why:DEC-0040). The gateway
+enforces the bounds of the ledger contract: a definition object has up to 256
+properties with keys of up to 256 characters, arrays have up to 1,024
+entries, strings up to 65,536 characters and integers are signed 64-bit. Each
+file map has up to 4,096 paths of 1 to 256 characters, each a relative path
+without empty, `.` or `..` segments, backslashes or NUL, and a hash of the
+form `sha256:` and 64 lowercase hexadecimal digits. Only this version 2 shape
+is accepted. A request in the earlier shape, without `definition` and `files`,
+is rejected as `400` with the reason `invalid_document`.
 
 Each rule carries its complete [rule knowledge document](https://github.com/please-behave/cli/blob/main/why/contracts/rule-knowledge/rule.schema.json).
 The gateway checks required fields and bounds, and forwards unfamiliar
@@ -30,7 +43,8 @@ the [ledger registration endpoint](https://github.com/please-behave/ledger/blob/
 A valid ledger response yields `200 OK` and a JSON object with an `outcomes`
 array in request order. Each entry has an `outcome` of `created`,
 `unchanged` or `conflict` and a `digest` in the ledger's canonical
-`v1:sha256:` format. Repeating the same registration reports `unchanged` for already stored
+`v2:sha256:` format. The gateway rejects a receipt with a digest in another
+format as `502 Bad Gateway`. Repeating the same registration reports `unchanged` for already stored
 versions with the same digest. A conflict affects only the corresponding rule.
 
 Error bodies are empty. Each error carries a reason, see [Reasons for rejections](attestation.md#reasons-for-rejections).

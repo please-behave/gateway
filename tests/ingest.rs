@@ -428,10 +428,18 @@ fn rejects_invalid_optional_attestation_fields_before_forwarding() {
 #[test]
 fn forwards_rule_identity_and_versioned_metadata_unchanged() {
     let ledger = LedgerStub::reply(201, RECEIPT);
-    let gateway = start_with_ledger(&entry("build", FIRST_KEY), 2, 1024, 1000, ledger.address);
+    let gateway = start_with_ledger(&entry("build", FIRST_KEY), 4, 1024, 1000, ledger.address);
     for rule in [
         format!("{{{RULE_IDENTITY}}}"),
         format!(r#"{{{RULE_IDENTITY},"version":"0.12","digest":"fixture-digest"}}"#),
+        format!(
+            r#"{{{RULE_IDENTITY},"version":"1.2.3","digest":"v1:sha256:{}"}}"#,
+            "a".repeat(64)
+        ),
+        format!(
+            r#"{{{RULE_IDENTITY},"version":"1.2.0","digest":"v2:sha256:{}"}}"#,
+            "b".repeat(64)
+        ),
     ] {
         let attestation = with_rule(&rule);
         expect_status(&submit(&gateway, Some(FIRST_KEY), "", &attestation), 201);
@@ -452,7 +460,7 @@ fn forwards_rule_identity_and_versioned_metadata_unchanged() {
 #[test]
 fn rejects_invalid_rule_metadata_before_forwarding() {
     let ledger = LedgerStub::reply(201, RECEIPT);
-    let gateway = start_with_ledger(&entry("build", FIRST_KEY), 20, 2048, 1000, ledger.address);
+    let gateway = start_with_ledger(&entry("build", FIRST_KEY), 30, 2048, 1000, ledger.address);
     let oversized_source = "x".repeat(257);
     let oversized_path = "x".repeat(257);
     let oversized_id = "x".repeat(129);
@@ -467,8 +475,15 @@ fn rejects_invalid_rule_metadata_before_forwarding() {
         format!(r#"{{{RULE_IDENTITY},"digest":"fixture-digest"}}"#),
         format!(r#"{{{RULE_IDENTITY},"version":"01.2","digest":"fixture-digest"}}"#),
         format!(r#"{{{RULE_IDENTITY},"version":"1.2\n","digest":"fixture-digest"}}"#),
+        format!(r#"{{{RULE_IDENTITY},"version":"1.2.3\n","digest":"fixture-digest"}}"#),
+        format!(r#"{{{RULE_IDENTITY},"version":"1.2.","digest":"fixture-digest"}}"#),
+        format!(r#"{{{RULE_IDENTITY},"version":"1.2.03","digest":"fixture-digest"}}"#),
+        format!(r#"{{{RULE_IDENTITY},"version":"1.2.3.4","digest":"fixture-digest"}}"#),
         format!(
             r#"{{{RULE_IDENTITY},"version":"{oversized_version_major}.0","digest":"fixture-digest"}}"#
+        ),
+        format!(
+            r#"{{{RULE_IDENTITY},"version":"{oversized_version_major}.0.0","digest":"fixture-digest"}}"#
         ),
         format!(r#"{{{RULE_IDENTITY},"version":"1.2","digest":"{oversized_digest}"}}"#),
         format!(r#"{{{RULE_IDENTITY},"version":"1.2","digest":""}}"#),
@@ -501,7 +516,7 @@ fn bound_rule_set() -> Value {
 #[test]
 fn forwards_bound_rule_sets_unchanged_when_present() {
     let ledger = LedgerStub::reply(201, RECEIPT);
-    let gateway = start_with_ledger(&entry("build", FIRST_KEY), 3, 4096, 1000, ledger.address);
+    let gateway = start_with_ledger(&entry("build", FIRST_KEY), 4, 4096, 1000, ledger.address);
     let mut attestation: Value = serde_json::from_str(VALID).unwrap();
     attestation["execution_points"] = json!(["pre-push"]);
     let mut local_set = bound_rule_set();
@@ -513,8 +528,12 @@ fn forwards_bound_rule_sets_unchanged_when_present() {
     empty["rule_sets"] = json!([]);
     let mut populated = attestation.clone();
     populated["rule_sets"] = json!([bound_rule_set(), local_set]);
+    let mut patch_set = bound_rule_set();
+    patch_set["version"] = json!("1.2.3");
+    let mut patch_versions = attestation.clone();
+    patch_versions["rule_sets"] = json!([patch_set]);
 
-    for payload in [attestation, empty, populated] {
+    for payload in [attestation, empty, populated, patch_versions] {
         expect_status(
             &submit(&gateway, Some(FIRST_KEY), "", &payload.to_string()),
             201,
@@ -556,7 +575,11 @@ fn rejects_malformed_or_oversized_rule_set_bindings_before_forwarding() {
         ("id", json!("x".repeat(129))),
         ("version", json!("01.2")),
         ("version", json!("1.2\n")),
+        ("version", json!("1.2.")),
+        ("version", json!("1.2.03")),
+        ("version", json!("1.2.3.4")),
         ("version", json!(format!("{}.0", "1".repeat(63)))),
+        ("version", json!(format!("{}.0.0", "1".repeat(62)))),
         ("execution_points", json!([])),
         ("execution_points", json!(vec!["check"; 65])),
         ("execution_points", json!(["x".repeat(129)])),

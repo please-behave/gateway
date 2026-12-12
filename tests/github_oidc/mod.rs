@@ -159,7 +159,7 @@ async fn ledger_endpoint() -> (Server, LedgerRequests) {
             "rules"
         };
         let outcomes: Vec<_> = body[collection].as_array().unwrap().iter().map(|_| {
-            json!({"outcome": "created", "digest": format!("v1:sha256:{}", "a".repeat(64))})
+            json!({"outcome": "created", "digest": format!("v2:sha256:{}", "a".repeat(64))})
         }).collect();
         records.lock().unwrap().push(body);
         Json(json!({"outcomes": outcomes}))
@@ -258,6 +258,7 @@ fn registration(sources: &[&str]) -> Value {
         json!({
             "source": source, "path": ".", "id": format!("test-{index}"), "version": "1.0",
             "kind": "check", "name": "Test", "description": "Test rule",
+            "definition": {"command": "true"}, "files": {},
             "knowledge": {
                 "purpose": "Validate test data.", "problem": "Test data can be invalid.",
                 "value": "Valid test data.", "placement": "A check.",
@@ -273,9 +274,10 @@ fn rule_set_registration(source: &str, member_source: &str) -> Value {
         "commit": "0123456789abcdef0123456789abcdef01234567",
         "sets": [{
             "source": source, "path": ".", "id": "baseline", "version": "1.0",
+            "definition": {"execution_points": ["check"]},
             "members": [{
                 "source": member_source, "path": ".", "id": "verify", "version": "2.0",
-                "digest": format!("v1:sha256:{}", "a".repeat(64)), "enabled": true
+                "digest": format!("v2:sha256:{}", "a".repeat(64)), "enabled": true
             }]
         }]
     })

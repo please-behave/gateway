@@ -6,18 +6,24 @@ description: >-
   before reading the body, using the same credentials and per-identity allowance as
   attestation ingest. It must enforce the registration contract's size and
   structure bounds, reject client-supplied sender fields, and validate every
-  entry before forwarding any of the batch. Rule knowledge must include the
-  required fields defined by the CLI, and valid unfamiliar knowledge fields
-  must be preserved. Rule Set registration must validate bounded set and
-  member metadata and optional Rule Set knowledge against the ingest schema.
-  Registered text is untrusted data and must be forwarded unchanged.
+  entry before forwarding any of the batch. Rule and Rule Set versions must
+  have two or three parts. Rule registration must accept only the version 2
+  shape: the parsed definition, the file manifest and the optional shared
+  files manifest, within the bounds and hash format of the ledger contract.
+  A registration without them must be rejected. Rule knowledge must include
+  the required fields defined by the CLI, and valid unfamiliar knowledge fields
+  must be preserved. Rule Set registration must accept only the version 2
+  shape and validate the bounded parsed set definition, set and member
+  metadata, member digests of the second scheme and optional Rule Set
+  knowledge against the ingest schema. Registered text is untrusted data and
+  must be forwarded unchanged.
 rationale: Only bounded, attributable batches should reach the rule registry.
 decisions:
   - DEC-0001
   - DEC-0007
   - why:DEC-0010
-  - why:DEC-0011
-  - why:DEC-0012
+  - why:DEC-0039
+  - why:DEC-0040
   - why:DEC-0014
-  - why:DEC-0016
-  - why:DEC-0017
+  - why:DEC-0041
+  - why:DEC-0042

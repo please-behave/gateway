@@ -503,8 +503,21 @@ fn registration() -> Value {
             "source": "github.com/example/project",
             "path": "rules/verify",
             "id": "verify",
-            "version": "1.0",
+            "version": "1.0.1",
             "kind": "check",
+            "definition": {
+                "command": "scripts/verify.sh",
+                "retries": 3,
+                "offset": i64::MIN,
+                "limit": i64::MAX,
+                "enabled": true,
+                "args": ["--strict", 0, {"nested": -1}]
+            },
+            "files": {
+                "verify.sh": format!("sha256:{}", "a".repeat(64)),
+                "tests/verify_test.sh": format!("sha256:{}", "b".repeat(64))
+            },
+            "shared_files": {"scripts/common.sh": format!("sha256:{}", "c".repeat(64))},
             "knowledge": {
                 "purpose": "Make the verification repeatable.",
                 "problem": "Ad hoc checks miss regressions.",
@@ -518,7 +531,7 @@ fn registration() -> Value {
 }
 
 fn outcome(kind: &str, hex: &str) -> Value {
-    json!({"outcome": kind, "digest": format!("v1:sha256:{}", hex.repeat(64))})
+    json!({"outcome": kind, "digest": format!("v2:sha256:{}", hex.repeat(64))})
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -612,6 +625,20 @@ async fn rejects_the_entire_registration_batch_on_an_invalid_rule_or_envelope() 
         .as_object_mut()
         .unwrap()
         .remove("knowledge");
+    let mut v1_shape = valid.clone();
+    for field in ["definition", "files", "shared_files"] {
+        v1_shape["rules"][0].as_object_mut().unwrap().remove(field);
+    }
+    let mut missing_definition = valid.clone();
+    missing_definition["rules"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("definition");
+    let mut missing_files = valid.clone();
+    missing_files["rules"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("files");
     let mut missing_placement = valid.clone();
     missing_placement["rules"][0]["knowledge"]
         .as_object_mut()
@@ -624,14 +651,18 @@ async fn rejects_the_entire_registration_batch_on_an_invalid_rule_or_envelope() 
         empty,
         too_many,
         missing_knowledge,
+        v1_shape,
+        missing_definition,
+        missing_files,
         missing_placement,
     ]
     .map(|value| value.to_string())
     .to_vec();
     invalid.extend([
-        valid
-            .to_string()
-            .replace(r#""version":"1.0""#, r#""version":"1.0","version":"1.0""#),
+        valid.to_string().replace(
+            r#""version":"1.0.1""#,
+            r#""version":"1.0.1","version":"1.0.1""#,
+        ),
         valid
             .to_string()
             .replace(r#""flag":true"#, r#""line\r\n":true,"line\n":false"#),
@@ -644,6 +675,11 @@ async fn rejects_the_entire_registration_batch_on_an_invalid_rule_or_envelope() 
         ("id", json!("bad/id")),
         ("version", json!("01.0")),
         ("version", json!("1.0\n")),
+        ("version", json!("1.0.")),
+        ("version", json!("1.0.01")),
+        ("version", json!("1.0.0.0")),
+        ("version", json!("1")),
+        ("version", json!(format!("{}.0.0", "1".repeat(62)))),
         ("kind", json!("other")),
         ("kind", json!("review")),
         ("blocking", json!(false)),
@@ -672,9 +708,181 @@ async fn rejects_the_entire_registration_batch_on_an_invalid_rule_or_envelope() 
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn rejects_the_earlier_registration_shape_as_an_invalid_document() {
+    let ledger = LedgerStub::reply(500, "");
+    let gateway = start_gateway(4, 256 * 1024, 1000, ledger.address).await;
+    let mut rule = registration();
+    for field in ["definition", "files", "shared_files"] {
+        rule["rules"][0].as_object_mut().unwrap().remove(field);
+    }
+    let mut set = rule_set_registration();
+    set["sets"][0].as_object_mut().unwrap().remove("definition");
+    let mut earlier_digest = rule_set_registration();
+    earlier_digest["sets"][0]["members"][0]["digest"] =
+        json!(format!("v1:sha256:{}", "a".repeat(64)));
+
+    for (path, body) in [
+        (REGISTRATION_PATH, rule),
+        (RULE_SET_PATH, set),
+        (RULE_SET_PATH, earlier_digest),
+    ] {
+        let response = post(&gateway, path, Some(&gateway.token), "", &body.to_string());
+        fixtures::expect_reason(&response, 400, "invalid_document");
+    }
+    assert!(ledger.requests.try_recv().is_err());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn enforces_the_ledger_bounds_of_definitions_and_file_manifests() {
+    let ledger = LedgerStub::reply(500, "");
+    let gateway = start_gateway(60, 2 * 1024 * 1024, 1000, ledger.address).await;
+    let hash = format!("sha256:{}", "a".repeat(64));
+    let many = |count: usize| -> Value {
+        (0..count)
+            .map(|index| (format!("f{index}"), json!(1)))
+            .collect::<serde_json::Map<_, _>>()
+            .into()
+    };
+    let files = |count: usize| -> Value {
+        (0..count)
+            .map(|index| (format!("f{index}"), json!(hash)))
+            .collect::<serde_json::Map<_, _>>()
+            .into()
+    };
+    let deep = (0..3).fold(json!("leaf"), |inner, _| json!({"k": [inner]}));
+    let valid = [
+        ("/definition", many(256)),
+        ("/definition", json!({"k".repeat(256): "x".repeat(65536)})),
+        ("/definition", json!({"list": vec![0; 1024]})),
+        ("/definition", json!({"max": i64::MAX, "min": i64::MIN})),
+        ("/definition", deep),
+        ("/files", files(4096)),
+        ("/files", json!({"a".repeat(256): hash})),
+        ("/files", json!({"dir/.hidden/file.txt": hash, "...": hash})),
+        ("/shared_files", files(4096)),
+    ];
+    let invalid = [
+        ("/definition", many(257)),
+        ("/definition", json!({"k".repeat(257): true})),
+        ("/definition", json!({"text": "x".repeat(65537)})),
+        ("/definition", json!({"list": vec![0; 1025]})),
+        ("/definition", json!({"nested": {"list": vec![0; 1025]}})),
+        ("/definition", json!({"big": u64::MAX})),
+        ("/definition", json!({"null": null})),
+        ("/definition", json!(["list"])),
+        ("/files", files(4097)),
+        ("/shared_files", files(4097)),
+        ("/files", json!({"a".repeat(257): hash})),
+        ("/files", json!({"": hash})),
+        ("/files", json!({"/absolute": hash})),
+        ("/files", json!({"trailing/": hash})),
+        ("/files", json!({"a//b": hash})),
+        ("/files", json!({"a/../b": hash})),
+        ("/files", json!({"./a": hash})),
+        ("/files", json!({"a/.": hash})),
+        ("/files", json!({"back\\slash": hash})),
+        ("/files", json!({"a\u{0}b": hash})),
+        (
+            "/files",
+            json!({"a": "sha256:".to_owned() + &"A".repeat(64)}),
+        ),
+        (
+            "/files",
+            json!({"a": "sha256:".to_owned() + &"a".repeat(63)}),
+        ),
+        (
+            "/files",
+            json!({"a": "sha256:".to_owned() + &"a".repeat(65)}),
+        ),
+        (
+            "/files",
+            json!({"a": "v1:sha256:".to_owned() + &"a".repeat(64)}),
+        ),
+        ("/files", json!({"a": "a".repeat(64)})),
+        ("/files", json!({"a": 1})),
+        ("/files", json!(["a"])),
+        ("/shared_files", json!({"a": "sha1:abc"})),
+    ];
+    for (pointer, value) in &valid {
+        let mut batch = registration();
+        batch["rules"][0][&pointer[1..]] = value.clone();
+        let body = batch.to_string();
+        let response = post(&gateway, REGISTRATION_PATH, Some(&gateway.token), "", &body);
+        assert!(
+            response.starts_with("HTTP/1.1 503 "),
+            "{pointer} was refused: {}",
+            &response[..response.len().min(200)]
+        );
+    }
+    assert_eq!(
+        std::iter::from_fn(|| ledger.requests.try_recv().ok()).count(),
+        valid.len()
+    );
+    for (pointer, value) in &invalid {
+        let mut batch = registration();
+        batch["rules"][0][&pointer[1..]] = value.clone();
+        let body = batch.to_string();
+        let response = post(&gateway, REGISTRATION_PATH, Some(&gateway.token), "", &body);
+        expect_status(&response, 400);
+    }
+    for (path, value) in [
+        ("definition", json!({"version": 1})),
+        ("definition", many(257)),
+        ("definition", json!({"list": vec![0; 1025]})),
+        ("definition", json!({"big": u64::MAX})),
+        ("definition", json!([])),
+    ] {
+        let mut batch = rule_set_registration();
+        batch["sets"][0][path] = value;
+        expect_status(
+            &post(
+                &gateway,
+                RULE_SET_PATH,
+                Some(&gateway.token),
+                "",
+                &batch.to_string(),
+            ),
+            400,
+        );
+    }
+    let mut accepted = rule_set_registration();
+    accepted["sets"][0]["definition"] = json!({"count": -1, "max": i64::MAX});
+    expect_status(
+        &post(
+            &gateway,
+            RULE_SET_PATH,
+            Some(&gateway.token),
+            "",
+            &accepted.to_string(),
+        ),
+        503,
+    );
+    for body in [
+        registration()
+            .to_string()
+            .replace(r#""retries":3"#, r#""retries":3.5"#),
+        registration()
+            .to_string()
+            .replace(r#""retries":3"#, r#""retries":3,"retries":4"#),
+        registration()
+            .to_string()
+            .replace(r#""retries":3"#, r#""retries":1e2"#),
+    ] {
+        expect_status(
+            &post(&gateway, REGISTRATION_PATH, Some(&gateway.token), "", &body),
+            400,
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn maps_registration_ledger_failures_and_rejects_invalid_receipts() {
     let body = registration().to_string();
     let valid_outcomes = json!({"outcomes": [outcome("created", "a")]}).to_string();
+    let earlier_digest = json!({"outcomes": [{
+        "outcome": "created", "digest": format!("v1:sha256:{}", "a".repeat(64))
+    }]})
+    .to_string();
     for (status, receipt, expected) in [
         (500, "upstream diagnostic".into(), 503),
         (400, "upstream diagnostic".into(), 502),
@@ -691,6 +899,8 @@ async fn maps_registration_ledger_failures_and_rejects_invalid_receipts() {
             json!({"outcomes": [outcome("created", "A")]}).to_string(),
             502,
         ),
+        (200, earlier_digest.clone(), 502),
+        (200, json!({"outcomes": [{"outcome": "created", "digest": "v3:sha256:".to_owned() + &"a".repeat(64)}]}).to_string(), 502),
         (200, format!("{valid_outcomes:>17000}"), 502),
     ] {
         let ledger = LedgerStub::reply(status, &receipt);
@@ -741,6 +951,7 @@ fn rule_set_registration() -> Value {
             "version": "1.0",
             "name": "Baseline",
             "description": "Read this as data.\r\n<example>",
+            "definition": {"execution_points": ["check"], "limit": -2},
             "knowledge": {
                 "purpose": "Explain the baseline.\r\nSecond line.",
                 "audience": "Shared repositories",
@@ -753,7 +964,7 @@ fn rule_set_registration() -> Value {
                 "source": "github.com/example/project",
                 "path": "rules/verify",
                 "id": "verify",
-                "version": "2.1",
+                "version": "2.1.3",
                 "digest": outcome("created", "a")["digest"],
                 "enabled": false
             }]
@@ -932,6 +1143,9 @@ async fn rejects_invalid_rule_set_ledger_receipts() {
         failure(json!([{"member_index": 0, "reason": "unknown"}])),
         failure(json!([member, member])),
         json!({"outcomes": [{"outcome": "created", "digest": "invalid"}]}),
+        json!({"outcomes": [{
+            "outcome": "created", "digest": format!("v1:sha256:{}", "a".repeat(64))
+        }]}),
     ] {
         let ledger = LedgerStub::reply(200, &receipt.to_string());
         let gateway = start_gateway(1, 8192, 1000, ledger.address).await;
