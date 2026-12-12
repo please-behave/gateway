@@ -1,5 +1,5 @@
 id = "rust-tests"
-version = "1.1"
+version = "1.2"
 name = "Rust tests"
 description = "All Rust unit, acceptance, documentation and compatibility tests pass"
 enabled = true
