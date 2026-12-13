@@ -88,17 +88,17 @@ jobs:
           --output type=oci,dest=dist/gateway-${{ matrix.target }}.tar
           .
       - name: Validate candidate
-        uses: christianpflugradt/repository-catalog/actions/release/governance@30c797c00d60b6bea9f2c2d28f24a414c67b5554 # updates/actions/release
+        uses: christianpflugradt/repository-catalog/actions/release/governance@5d609e3896e059594525e7e01a6dc11df0f4799d # updates/actions/release
         with:
           target: ${{ matrix.target }}
       - name: Check the image candidate of the platform
-        uses: christianpflugradt/repository-catalog/actions/release/check-image@30c797c00d60b6bea9f2c2d28f24a414c67b5554 # updates/actions/release
+        uses: christianpflugradt/repository-catalog/actions/release/check-image@5d609e3896e059594525e7e01a6dc11df0f4799d # updates/actions/release
         with:
           version: ${{ needs.plan.outputs.version }}
           target: ${{ matrix.target }}
           images: gateway
       - name: Record release candidate evidence
-        uses: christianpflugradt/repository-catalog/actions/release/evidence@30c797c00d60b6bea9f2c2d28f24a414c67b5554 # updates/actions/release
+        uses: christianpflugradt/repository-catalog/actions/release/evidence@5d609e3896e059594525e7e01a6dc11df0f4799d # updates/actions/release
         with:
           operation: record
           version: ${{ needs.plan.outputs.version }}
@@ -131,12 +131,12 @@ jobs:
           experimental: true
           version: 2026.12.3
       - name: Verify complete release candidate evidence
-        uses: christianpflugradt/repository-catalog/actions/release/evidence@30c797c00d60b6bea9f2c2d28f24a414c67b5554 # updates/actions/release
+        uses: christianpflugradt/repository-catalog/actions/release/evidence@5d609e3896e059594525e7e01a6dc11df0f4799d # updates/actions/release
         with:
           operation: verify
           version: ${{ needs.plan.outputs.version }}
       - name: Publish the image and the release
-        uses: christianpflugradt/repository-catalog/actions/release/publish-image@30c797c00d60b6bea9f2c2d28f24a414c67b5554 # updates/actions/release
+        uses: christianpflugradt/repository-catalog/actions/release/publish-image@5d609e3896e059594525e7e01a6dc11df0f4799d # updates/actions/release
         with:
           version: ${{ needs.plan.outputs.version }}
           source-sha: ${{ needs.plan.outputs.source_sha }}
