@@ -1,23 +1,24 @@
-id = "rust-tests"
+kind = "please-behave/rule"
+format = 2
+id = "native-build"
 version = "1.2"
-name = "Rust tests"
-description = "All Rust unit, acceptance, documentation and compatibility tests pass"
+name = "Native build"
+description = "The release executable builds"
 enabled = true
 run_at = ["pre-push", "check"]
 
 [check]
 resource = "cargo"
-command = "cargo --offline test --locked"
+command = "cargo build --release --locked --offline"
 timeout_seconds = 600
 
 [check.trigger]
 changed_files = [
   "src/**",
-  "tests/**",
   "Cargo.toml",
   "Cargo.lock",
   ".cargo/**",
   "why/contracts/**",
   "mise.toml",
-  ".please/checks/rust-tests/**",
+  ".please/rules/checks/native-build/**",
 ]
