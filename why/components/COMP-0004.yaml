@@ -4,7 +4,7 @@ purpose: >-
   Validates registration batches and the ledger's outcomes for them.
 scope:
   - >-
-    Validates rule, Rule Set and deployment target registration batches against
+    Validates rule, Rule Set, policy and deployment target registration batches against
     their ingest contract schemas, including bounds, unique JSON keys and the
     absence of client-supplied attribution.
   - >-
@@ -25,9 +25,12 @@ must_not:
     Persist a submitted batch.
 files:
   - src/registration.rs
+  - src/policy_registration.rs
   - why/contracts/ingest/rule-registration.schema.json
   - why/contracts/ingest/rule-set-registration.schema.json
   - why/contracts/ingest/target-registration.schema.json
+  - why/contracts/ingest/policy-registration.schema.json
+  - why/contracts/ingest/policy-document.schema.json
 depends_on:
   - COMP-0005
 requirements:
@@ -36,3 +39,5 @@ requirements:
   - REQ-0015
   - REQ-0016
   - REQ-0022
+  - REQ-0024
+  - REQ-0025

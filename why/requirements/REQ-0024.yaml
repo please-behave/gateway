@@ -1,0 +1,13 @@
+id: REQ-0024
+name: Validate bounded policy registrations
+area: policies
+description: >-
+  The gateway must validate each policy registration batch against the public
+  ingest contract before forwarding any entry. It must reject duplicate JSON
+  keys, client-supplied attribution, invalid policy documents and batches
+  exceeding the byte or configured collection limits. Collection defaults
+  must match the ledger's policy registration contract.
+rationale: >-
+  The ledger receives only bounded policy documents that satisfy its contract.
+decisions:
+  - why:DEC-0044

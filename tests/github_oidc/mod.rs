@@ -317,13 +317,15 @@ async fn verifies_github_oidc_claims_and_reuses_the_signing_keys() {
     assert_eq!(
         oidc.authenticate(&fixture.token("Example/pRoJeCt"), deadline())
             .await
-            .unwrap(),
+            .unwrap()
+            .sender,
         REPOSITORY
     );
     assert_eq!(
         oidc.authenticate(&fixture.token("oThEr/SECOND"), deadline())
             .await
-            .unwrap(),
+            .unwrap()
+            .sender,
         "github.com/other/second"
     );
     assert!(matches!(

@@ -34,7 +34,8 @@ out_of_scope:
     owner: COMP-0001
 must_not:
   - >-
-    Forward a sender, owner or authentication method that the client supplied.
+    Forward a sender, owner, policy branch ref or authentication method that
+    the client supplied.
   - >-
     Persist, retry or forward a rejected submission.
   - >-
@@ -67,3 +68,4 @@ requirements:
   - REQ-0020
   - REQ-0021
   - REQ-0022
+  - REQ-0025

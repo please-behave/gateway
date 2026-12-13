@@ -1,4 +1,4 @@
-//! @verifies REQ-0002, REQ-0003, REQ-0005, REQ-0006, REQ-0007, REQ-0008, REQ-0009, REQ-0010, REQ-0013, REQ-0019, REQ-0020, REQ-0021, REQ-0022, REQ-0023
+//! @verifies REQ-0002, REQ-0003, REQ-0005, REQ-0006, REQ-0007, REQ-0008, REQ-0009, REQ-0010, REQ-0013, REQ-0019, REQ-0020, REQ-0021, REQ-0022, REQ-0023, REQ-0024
 
 #[path = "support/ingest.rs"]
 mod fixtures;
@@ -913,6 +913,11 @@ fn invalid_ingest_configuration_fails_without_echoing_the_input() {
         ("GATEWAY_API_KEYS", format!("bad label:{}", "0".repeat(64))),
         ("GATEWAY_API_KEYS", duplicate),
         ("GATEWAY_RATE_LIMIT_PER_MINUTE", "0".to_owned()),
+        ("GATEWAY_POLICY_MAX_POLICIES", "0".to_owned()),
+        ("GATEWAY_POLICY_MAX_CLASSES", "0".to_owned()),
+        ("GATEWAY_POLICY_MAX_ASSIGNMENTS", "0".to_owned()),
+        ("GATEWAY_POLICY_MAX_STAGES", "0".to_owned()),
+        ("GATEWAY_POLICY_MAX_REPOSITORIES", "0".to_owned()),
     ] {
         let result = support::command(env!("CARGO_BIN_EXE_gateway"))
             .env("GATEWAY_LEDGER_URL", "http://ledger.test")

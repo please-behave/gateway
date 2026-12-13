@@ -15,6 +15,7 @@ scope:
   - >-
     Compares the token's repository case-insensitively with the configured
     allowlist of repositories and organizations.
+  - Supplies the verified branch ref for policy registration.
 out_of_scope:
   - description: Authenticating API keys.
     owner: COMP-0002
@@ -33,3 +34,4 @@ depends_on: []
 requirements:
   - REQ-0006
   - REQ-0013
+  - REQ-0025

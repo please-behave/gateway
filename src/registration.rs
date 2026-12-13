@@ -108,16 +108,16 @@ impl RegistrationKind {
             .ok_or(Reason::InvalidDocument)?
             .insert("sender".into(), sender.into());
 
-        let body = serde_json::to_vec(&request).map_err(|_| Reason::InternalError)?;
-        if body.len() > MAX_LEDGER_BODY_BYTES {
-            return Err(Reason::BodyTooLarge);
-        }
-        Ok((body, receipt))
+        Ok((encode_envelope(&request)?, receipt))
     }
 }
 
 fn valid_source(item: &Value) -> bool {
-    item["source"]
+    valid_repository(&item["source"])
+}
+
+pub(crate) fn valid_repository(source: &Value) -> bool {
+    source
         .as_str()
         .and_then(|source| source.split_once('/'))
         .is_some_and(|(host, _)| {
@@ -126,10 +126,19 @@ fn valid_source(item: &Value) -> bool {
         })
 }
 
+pub(crate) fn encode_envelope(request: &Value) -> Result<Vec<u8>, Reason> {
+    let body = serde_json::to_vec(request).map_err(|_| Reason::InternalError)?;
+    if body.len() > MAX_LEDGER_BODY_BYTES {
+        return Err(Reason::BodyTooLarge);
+    }
+    Ok(body)
+}
+
 pub(crate) enum RegistrationReceipt {
     Rules(usize),
     RuleSets(Vec<usize>),
     Targets(Vec<String>),
+    Policies(usize),
 }
 
 impl Receipt for RegistrationReceipt {
@@ -140,13 +149,14 @@ impl Receipt for RegistrationReceipt {
             Self::Rules(_) => RegistrationKind::Rules.path(),
             Self::RuleSets(_) => RegistrationKind::RuleSets.path(),
             Self::Targets(_) => RegistrationKind::Targets.path(),
+            Self::Policies(_) => crate::policy_registration::PATH,
         }
     }
 
     fn max_bytes(&self) -> usize {
         match self {
             Self::Rules(_) | Self::Targets(_) => 16 * 1024,
-            Self::RuleSets(_) => 2 * 1024 * 1024,
+            Self::RuleSets(_) | Self::Policies(_) => MAX_LEDGER_BODY_BYTES,
         }
     }
 
@@ -159,7 +169,9 @@ impl Receipt for RegistrationReceipt {
         let envelope = receipt.as_object().filter(|object| object.len() == 1)?;
         let outcomes = envelope.get("outcomes")?.as_array()?;
         let valid = match self {
-            Self::Rules(count) => outcomes.len() == count && outcomes.iter().all(valid_outcome),
+            Self::Rules(count) | Self::Policies(count) => {
+                outcomes.len() == count && outcomes.iter().all(valid_outcome)
+            }
             Self::RuleSets(member_counts) => {
                 outcomes.len() == member_counts.len()
                     && outcomes.iter().zip(member_counts).all(|(outcome, count)| {

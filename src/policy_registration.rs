@@ -1,0 +1,173 @@
+use std::cmp::Ordering;
+
+use anyhow::{Context, Result, anyhow};
+use jsonschema::{Registry, Validator};
+use serde_json::{Value, json};
+
+use crate::{
+    positive,
+    reason::Reason,
+    registration::{RegistrationReceipt, StrictJson, encode_envelope, valid_repository},
+};
+
+pub(crate) const PATH: &str = "/v1/policy-registrations";
+const SCHEMA_BASE: &str = "https://gateway.invalid/ingest/";
+
+#[derive(Clone, Debug)]
+pub(crate) struct PolicyLimits {
+    pub(crate) policies: usize,
+    pub(crate) classes: usize,
+    pub(crate) assignments: usize,
+    pub(crate) stages: usize,
+    pub(crate) repositories: usize,
+}
+
+impl Default for PolicyLimits {
+    fn default() -> Self {
+        Self {
+            policies: 100,
+            classes: 100,
+            assignments: 100,
+            stages: 256,
+            repositories: 256,
+        }
+    }
+}
+
+impl PolicyLimits {
+    pub(crate) fn from_env() -> Result<Self> {
+        let defaults = Self::default();
+        Ok(Self {
+            policies: positive("GATEWAY_POLICY_MAX_POLICIES", defaults.policies)?,
+            classes: positive("GATEWAY_POLICY_MAX_CLASSES", defaults.classes)?,
+            assignments: positive("GATEWAY_POLICY_MAX_ASSIGNMENTS", defaults.assignments)?,
+            stages: positive("GATEWAY_POLICY_MAX_STAGES", defaults.stages)?,
+            repositories: positive("GATEWAY_POLICY_MAX_REPOSITORIES", defaults.repositories)?,
+        })
+    }
+}
+
+pub(crate) fn validator() -> Result<Validator> {
+    let schemas = [
+        (
+            "policy-registration.schema.json",
+            include_str!("../why/contracts/ingest/policy-registration.schema.json"),
+        ),
+        (
+            "policy-document.schema.json",
+            include_str!("../why/contracts/ingest/policy-document.schema.json"),
+        ),
+        (
+            "rule-set-registration.schema.json",
+            include_str!("../why/contracts/ingest/rule-set-registration.schema.json"),
+        ),
+    ];
+    let mut registry = Registry::new();
+    for (name, schema) in schemas {
+        let schema: Value =
+            serde_json::from_str(schema).context("bundled policy schema is JSON")?;
+        registry = registry.add(format!("{SCHEMA_BASE}{name}"), schema)?;
+    }
+    let registry = registry.prepare()?;
+    jsonschema::options()
+        .with_registry(&registry)
+        .should_validate_formats(true)
+        .build(&json!({"$ref": format!("{SCHEMA_BASE}policy-registration.schema.json")}))
+        .map_err(|error| anyhow!("bundled policy schema is invalid: {error}"))
+}
+
+pub(crate) fn envelope(
+    body: &[u8],
+    validator: &Validator,
+    limits: &PolicyLimits,
+    sender: &str,
+    branch_ref: &str,
+) -> Result<(Vec<u8>, RegistrationReceipt), Reason> {
+    let StrictJson(mut request) = serde_json::from_slice(body).map_err(|_| Reason::InvalidJson)?;
+    if !validator.is_valid(&request) {
+        return Err(Reason::InvalidDocument);
+    }
+    let policies = request["policies"]
+        .as_array()
+        .ok_or(Reason::InvalidDocument)?;
+    if policies.len() > limits.policies
+        || !policies.iter().all(|policy| {
+            valid_repository(&policy["source"]) && valid_policy(policy, limits).is_some()
+        })
+    {
+        return Err(Reason::InvalidDocument);
+    }
+    if policies
+        .iter()
+        .any(|policy| policy["source"].as_str() != Some(sender))
+    {
+        return Err(Reason::SourceMismatch);
+    }
+    let receipt = RegistrationReceipt::Policies(policies.len());
+    let fields = request.as_object_mut().ok_or(Reason::InvalidDocument)?;
+    fields.insert("sender".into(), sender.into());
+    fields.insert("ref".into(), branch_ref.into());
+    Ok((encode_envelope(&request)?, receipt))
+}
+
+fn valid_policy(policy: &Value, limits: &PolicyLimits) -> Option<()> {
+    let document = &policy["document"];
+    let classes = document["classes"].as_object()?;
+    let assignments = document["assignments"].as_array()?;
+    if version_parts(policy["version"].as_str()?) != version_parts(document["version"].as_str()?)
+        || classes.len() > limits.classes
+        || assignments.len() > limits.assignments
+        || classes.values().any(|class| {
+            class["repositories"]
+                .as_array()
+                .is_some_and(|repositories| {
+                    repositories.len() > limits.repositories
+                        || !repositories.iter().all(valid_repository)
+                })
+        })
+    {
+        return None;
+    }
+
+    let mut stages_remaining = limits.stages;
+    for assignment in assignments {
+        if !valid_repository(&assignment["rule_set"]["source"])
+            || !assignment["classes"].as_array()?.iter().all(|class| {
+                class
+                    .as_str()
+                    .is_some_and(|name| classes.contains_key(name))
+            })
+        {
+            return None;
+        }
+        let stages = assignment["stages"].as_array()?;
+        stages_remaining = stages_remaining.checked_sub(stages.len())?;
+        if !valid_stages(stages) {
+            return None;
+        }
+    }
+    Some(())
+}
+
+fn valid_stages(stages: &[Value]) -> bool {
+    let mut ordered: Vec<_> = stages.iter().collect();
+    ordered.sort_unstable_by_key(|stage| stage["date"].as_str());
+    ordered.windows(2).all(|pair| {
+        pair[0]["date"].as_str() < pair[1]["date"].as_str()
+            && compare_versions(&pair[0]["minimum_version"], &pair[1]["minimum_version"])
+                .is_some_and(|order| order != Ordering::Greater)
+    })
+}
+
+fn version_parts(version: &str) -> [&str; 3] {
+    let mut parts = version.split('.');
+    std::array::from_fn(|_| parts.next().unwrap_or("0"))
+}
+
+fn compare_versions(left: &Value, right: &Value) -> Option<Ordering> {
+    Some(
+        version_parts(left.as_str()?)
+            .map(|part| (part.len(), part))
+            .cmp(&version_parts(right.as_str()?).map(|part| (part.len(), part))),
+    )
+}

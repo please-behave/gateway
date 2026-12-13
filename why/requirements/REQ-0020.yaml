@@ -3,7 +3,7 @@ name: Require OIDC for registrations, releases and deployments
 area: authentication
 description: >-
   After rate limiting, the gateway must return an empty 403 response before
-  checking the body of an API-key request to register rules, Rule Sets or
+  checking the body of an API-key request to register rules, Rule Sets, policies or
   deployment targets, or to submit a release or deployment fact.
 rationale: >-
   These submissions require the verified repository identity of trusted CI.

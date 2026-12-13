@@ -25,6 +25,7 @@ use tracing_subscriber::EnvFilter;
 mod github_oidc;
 mod ingest;
 mod ledger;
+mod policy_registration;
 mod reason;
 mod registration;
 

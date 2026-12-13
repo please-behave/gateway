@@ -1,0 +1,167 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Policy document",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "kind",
+    "format",
+    "version",
+    "classes",
+    "assignments"
+  ],
+  "properties": {
+    "kind": {
+      "const": "please-behave/policy"
+    },
+    "format": {
+      "type": "integer",
+      "const": 2
+    },
+    "version": {
+      "$ref": "rule-set-registration.schema.json#/$defs/version"
+    },
+    "classes": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "rule-set-registration.schema.json#/$defs/id"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/class"
+      }
+    },
+    "assignments": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/assignment"
+      }
+    }
+  },
+  "$defs": {
+    "class": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ],
+          "properties": {
+            "type": {
+              "const": "all"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "name",
+            "values"
+          ],
+          "properties": {
+            "type": {
+              "const": "attribute"
+            },
+            "name": {
+              "$ref": "rule-set-registration.schema.json#/$defs/text",
+              "minLength": 1
+            },
+            "values": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "$ref": "rule-set-registration.schema.json#/$defs/text",
+                "minLength": 1
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "repositories"
+          ],
+          "properties": {
+            "type": {
+              "const": "repositories"
+            },
+            "repositories": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "$ref": "rule-set-registration.schema.json#/$defs/source"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "assignment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "rule_set",
+        "classes",
+        "stages"
+      ],
+      "properties": {
+        "rule_set": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "source",
+            "path",
+            "id"
+          ],
+          "properties": {
+            "source": {
+              "$ref": "rule-set-registration.schema.json#/$defs/source"
+            },
+            "path": {
+              "$ref": "rule-set-registration.schema.json#/$defs/path"
+            },
+            "id": {
+              "$ref": "rule-set-registration.schema.json#/$defs/id"
+            }
+          }
+        },
+        "classes": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "rule-set-registration.schema.json#/$defs/id"
+          }
+        },
+        "stages": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "date",
+              "minimum_version"
+            ],
+            "properties": {
+              "date": {
+                "type": "string",
+                "format": "date",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}(?![\\s\\S])"
+              },
+              "minimum_version": {
+                "$ref": "rule-set-registration.schema.json#/$defs/version"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

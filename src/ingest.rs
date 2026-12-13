@@ -28,9 +28,11 @@ use crate::{
     Config,
     github_oidc::{self, AuthenticationError, GitHubOidc, GitHubOidcConfig},
     ledger::{AttestationReceipt, FactReceipt, Ledger, MAX_LEDGER_BODY_BYTES, Receipt},
-    optional, positive,
+    optional,
+    policy_registration::{self, PolicyLimits},
+    positive,
     reason::Reason,
-    registration::{RegistrationKind, StrictJson},
+    registration::{RegistrationKind, RegistrationReceipt, StrictJson},
 };
 
 const SCHEMA: &[u8] = include_bytes!("../why/contracts/ingest/attestation.schema.json");
@@ -46,6 +48,7 @@ pub struct IngestConfig {
     keys: Vec<ApiKey>,
     github_oidc: Option<GitHubOidcConfig>,
     requests_per_minute: usize,
+    pub(crate) policy_limits: PolicyLimits,
 }
 
 impl Default for IngestConfig {
@@ -54,6 +57,7 @@ impl Default for IngestConfig {
             keys: Vec::new(),
             github_oidc: None,
             requests_per_minute: DEFAULT_REQUESTS_PER_MINUTE,
+            policy_limits: PolicyLimits::default(),
         }
     }
 }
@@ -65,6 +69,7 @@ impl fmt::Debug for IngestConfig {
             .field("key_count", &self.keys.len())
             .field("github_oidc_enabled", &self.github_oidc.is_some())
             .field("requests_per_minute", &self.requests_per_minute)
+            .field("policy_limits", &self.policy_limits)
             .finish()
     }
 }
@@ -83,6 +88,7 @@ impl IngestConfig {
             keys,
             github_oidc: GitHubOidcConfig::from_env()?,
             requests_per_minute,
+            policy_limits: PolicyLimits::from_env()?,
         })
     }
 
@@ -179,6 +185,8 @@ struct Ingest {
     registration_validator: jsonschema::Validator,
     rule_set_registration_validator: jsonschema::Validator,
     target_registration_validator: jsonschema::Validator,
+    policy_registration_validator: jsonschema::Validator,
+    policy_limits: PolicyLimits,
     release_validator: jsonschema::Validator,
     deployment_validator: jsonschema::Validator,
     ledger: Ledger,
@@ -189,7 +197,15 @@ struct Ingest {
 struct Admitted {
     sender: Arc<str>,
     github_oidc: bool,
+    branch_ref: Option<Arc<str>>,
     deadline: Deadline,
+}
+
+#[derive(Clone, Copy)]
+enum Admission {
+    Any,
+    Oidc,
+    OidcBranch,
 }
 
 impl Admitted {
@@ -307,14 +323,16 @@ pub(crate) fn routes(
         registration_validator: RegistrationKind::Rules.validator()?,
         rule_set_registration_validator: RegistrationKind::RuleSets.validator()?,
         target_registration_validator: RegistrationKind::Targets.validator()?,
+        policy_registration_validator: policy_registration::validator()?,
+        policy_limits: config.ingest.policy_limits.clone(),
         release_validator,
         deployment_validator,
         ledger,
         request_timeout: config.request_timeout,
     });
 
-    let ingest_admission = middleware::from_fn_with_state((state.clone(), false), admit);
-    let oidc_admission = middleware::from_fn_with_state((state.clone(), true), admit);
+    let ingest_admission = middleware::from_fn_with_state((state.clone(), Admission::Any), admit);
+    let oidc_admission = middleware::from_fn_with_state((state.clone(), Admission::Oidc), admit);
     let mut router = Router::new().route(
         "/v1/attestations",
         post(attest)
@@ -336,6 +354,15 @@ pub(crate) fn routes(
                 .route_layer(oidc_admission.clone()),
         );
     }
+    router = router.route(
+        policy_registration::PATH,
+        post(register_policies)
+            .route_layer(RequestBodyLimitLayer::new(ledger_body_limit))
+            .route_layer(middleware::from_fn_with_state(
+                (state.clone(), Admission::OidcBranch),
+                admit,
+            )),
+    );
 
     for (receipt, admission, body_limit) in [
         (
@@ -373,7 +400,7 @@ fn bundled_validator(schema: &[u8], name: &str) -> Result<jsonschema::Validator>
 }
 
 async fn admit(
-    State((state, oidc_required)): State<(Arc<Ingest>, bool)>,
+    State((state, admission)): State<(Arc<Ingest>, Admission)>,
     mut request: Request,
     next: Next,
 ) -> Response {
@@ -381,18 +408,22 @@ async fn admit(
     let Some(credential) = bearer_key(request.headers()) else {
         return unauthorized();
     };
-    let (sender, github_oidc, allowance) = if let Some(oidc) = &state.github_oidc
+    let (sender, github_oidc, branch_ref, allowance) = if let Some(oidc) = &state.github_oidc
         && github_oidc::is_compact_token(credential)
     {
-        let sender = match oidc.authenticate(credential, deadline).await {
-            Ok(sender) => Arc::from(sender),
+        let verified = match oidc.authenticate(credential, deadline).await {
+            Ok(verified) => verified,
             Err(AuthenticationError::Unauthorized) => return unauthorized(),
             Err(AuthenticationError::SigningKeysUnavailable) => {
                 return Reason::SigningKeysUnavailable.into_response();
             }
         };
+        if matches!(admission, Admission::OidcBranch) && verified.branch_ref.is_none() {
+            return unauthorized();
+        }
+        let sender = Arc::from(verified.sender);
         let allowance = lock(&state.repository_windows).admit(&sender, state.requests_per_minute);
-        (sender, true, allowance)
+        (sender, true, verified.branch_ref, allowance)
     } else {
         let Some(active) = state.authenticate(credential) else {
             return unauthorized();
@@ -402,18 +433,19 @@ async fn admit(
         let allowance = window
             .get_or_insert_with(|| RateWindow::new(now))
             .admit(state.requests_per_minute, now);
-        (Arc::clone(&active.key.sender.0), false, allowance)
+        (Arc::clone(&active.key.sender.0), false, None, allowance)
     };
     if let Err(seconds) = allowance {
         return ([(RETRY_AFTER, seconds.to_string())], Reason::RateLimited).into_response();
     }
-    if oidc_required && !github_oidc {
+    if !matches!(admission, Admission::Any) && !github_oidc {
         return Reason::OidcRequired.into_response();
     }
     request.headers_mut().remove(AUTHORIZATION);
     request.extensions_mut().insert(Admitted {
         sender,
         github_oidc,
+        branch_ref,
         deadline,
     });
     let response = next.run(request).await;
@@ -518,16 +550,51 @@ async fn register(
         Ok(envelope) => envelope,
         Err(reason) => return reason.into_response(),
     };
-    if Deadline::now() >= admitted.deadline {
+    deliver_registration(&state.ledger, request_id, admitted.deadline, body, receipt).await
+}
+
+async fn register_policies(
+    State(state): State<Arc<Ingest>>,
+    axum::Extension(admitted): axum::Extension<Admitted>,
+    axum::Extension(request_id): axum::Extension<RequestId>,
+    request: Request,
+) -> Response {
+    let Some(branch_ref) = admitted.branch_ref.as_deref() else {
+        return unauthorized();
+    };
+    let bytes = match read_body(request, admitted.deadline).await {
+        Ok(bytes) => bytes,
+        Err(reason) => return reason.into_response(),
+    };
+    let (body, receipt) = match policy_registration::envelope(
+        &bytes,
+        &state.policy_registration_validator,
+        &state.policy_limits,
+        &admitted.sender,
+        branch_ref,
+    ) {
+        Ok(envelope) => envelope,
+        Err(reason) => return reason.into_response(),
+    };
+    deliver_registration(&state.ledger, request_id, admitted.deadline, body, receipt).await
+}
+
+async fn deliver_registration(
+    ledger: &Ledger,
+    request_id: RequestId,
+    deadline: Deadline,
+    body: Vec<u8>,
+    receipt: RegistrationReceipt,
+) -> Response {
+    if Deadline::now() >= deadline {
         return Reason::RequestTimeout.into_response();
     }
 
-    let request = state
-        .ledger
+    let request = ledger
         .request(&receipt)
         .header(axum::http::header::CONTENT_TYPE, "application/json")
         .body(body);
-    Ledger::deliver(request, admitted.deadline, &request_id, receipt).await
+    Ledger::deliver(request, deadline, &request_id, receipt).await
 }
 
 async fn record_fact(

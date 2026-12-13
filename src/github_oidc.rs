@@ -137,6 +137,13 @@ struct Claims {
     repository: String,
     iss: String,
     aud: String,
+    #[serde(default, rename = "ref")]
+    branch_ref: serde_json::Value,
+}
+
+pub(crate) struct VerifiedRepository {
+    pub(crate) sender: String,
+    pub(crate) branch_ref: Option<Arc<str>>,
 }
 
 impl GitHubOidc {
@@ -167,7 +174,7 @@ impl GitHubOidc {
         &self,
         token: &str,
         deadline: Instant,
-    ) -> Result<String, AuthenticationError> {
+    ) -> Result<VerifiedRepository, AuthenticationError> {
         use AuthenticationError::{SigningKeysUnavailable, Unauthorized};
 
         let header = decode_header(token).map_err(|_| Unauthorized)?;
@@ -188,7 +195,13 @@ impl GitHubOidc {
         if claims.iss != ISSUER || claims.aud != self.config.audience {
             return Err(Unauthorized);
         }
-        self.config.sender(&claims.repository).ok_or(Unauthorized)
+        let sender = self.config.sender(&claims.repository).ok_or(Unauthorized)?;
+        let branch_ref = claims
+            .branch_ref
+            .as_str()
+            .filter(|reference| valid_branch_ref(reference))
+            .map(Arc::from);
+        Ok(VerifiedRepository { sender, branch_ref })
     }
 
     async fn signing_key(&self, kid: &str) -> Result<Arc<DecodingKey>, AuthenticationError> {
@@ -260,6 +273,23 @@ impl GitHubOidc {
         }
         (!keys.is_empty()).then_some(keys)
     }
+}
+
+fn valid_branch_ref(reference: &str) -> bool {
+    let Some(branch) = reference.strip_prefix("refs/heads/") else {
+        return false;
+    };
+    reference.chars().count() <= 255
+        && !branch.ends_with('.')
+        && !branch.contains("..")
+        && !branch.contains("@{")
+        && !branch.contains(['~', '^', ':', '?', '*', '[', '\\'])
+        && !branch
+            .chars()
+            .any(|character| character.is_control() || character.is_whitespace())
+        && branch.split('/').all(|part| {
+            !part.is_empty() && !part.starts_with('.') && part.strip_suffix(".lock").is_none()
+        })
 }
 
 #[cfg(test)]

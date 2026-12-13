@@ -28,6 +28,8 @@ The gateway is configured through environment variables. It exits before serving
 
 The gateway writes structured JSON logs to standard error, one line per request with its route, status, duration and, for every status other than 2xx, a reason. For each request it generates an ID, returns it in the `X-Request-Id` response header, writes it as `span.request_id` on every line of the request and sends it to the ledger in `X-Request-Id`. Every response other than 2xx except 401 carries its reason in the `X-Reason` header ([codes](why/contracts/ingest/attestation.md#reasons-for-rejections)). The logs omit credentials, submitted documents and ledger response bodies.
 
+The [policy registration contract](why/contracts/ingest/policy-registration.md) lists the five `GATEWAY_POLICY_MAX_*` settings and their defaults.
+
 ## Ingest
 
 Run `gateway keygen <sender>` to print a random bearer key once and the entry to add to `GATEWAY_API_KEYS`. A sender label can contain 1 to 128 ASCII letters, digits, dots, underscores or hyphens. Give the bearer key to the sender and deploy the same hash entries to every gateway instance. To rotate a key, add a new entry with the same label, switch the sender to the new key, then remove the old entry from all instances.
@@ -38,7 +40,9 @@ API keys are for agent environments. They authorize commit links and attestation
 
 The gateway lowercases the repository in every attestation and commit link. For GitHub OIDC the gateway uses `github.com/<owner>/<name>` in lowercase as the sender. The normalized repository of attestations and commit links and every registered rule or Rule Set source must equal that sender. The release fact repository must also equal that sender. For deployments, the sender owns the target and the deployed software may come from any repository. Write access to an allowed repository confers authority to register versions for its own source.
 
-See the public ingest contracts for [attestations](why/contracts/ingest/attestation.md), [commit links](why/contracts/ingest/commit-link.md), [rule registrations](why/contracts/ingest/rule-registration.md), [Rule Set registrations](why/contracts/ingest/rule-set-registration.md), [deployment target registrations](why/contracts/ingest/target-registration.md), [release facts](why/contracts/ingest/release-fact.md), and [deployment facts](why/contracts/ingest/deployment-fact.md).
+Policy registrations require GitHub OIDC with a verified Git branch ref. Each policy source must equal the verified repository.
+
+See the public ingest contracts for [attestations](why/contracts/ingest/attestation.md), [commit links](why/contracts/ingest/commit-link.md), [rule registrations](why/contracts/ingest/rule-registration.md), [Rule Set registrations](why/contracts/ingest/rule-set-registration.md), [policy registrations](why/contracts/ingest/policy-registration.md), [deployment target registrations](why/contracts/ingest/target-registration.md), [release facts](why/contracts/ingest/release-fact.md), and [deployment facts](why/contracts/ingest/deployment-fact.md).
 
 ## Health endpoints
 

@@ -4,7 +4,7 @@ use super::{
     ATTESTATIONS, INVALID, REPOSITORY, Server, SigningFixture, ingest_config, key_endpoint,
     verifier,
 };
-use crate::{Config, gateway_routes, ledger::Ledger};
+use crate::{Config, IngestConfig, gateway_routes, ledger::Ledger};
 use axum::{
     extract::Request,
     middleware::{self, Next},
@@ -20,6 +20,8 @@ use tracing::instrument::WithSubscriber;
 
 #[path = "../support/ingest.rs"]
 mod fixtures;
+#[path = "policy.rs"]
+mod policy;
 #[path = "../support/request.rs"]
 mod raw;
 use fixtures::{LedgerStub, expect_status};
@@ -71,6 +73,21 @@ async fn start_gateway(
     timeout_ms: u64,
     ledger_address: SocketAddr,
 ) -> IngestServer {
+    start_gateway_with_config(
+        ingest_config(allowance),
+        max_body_bytes,
+        timeout_ms,
+        ledger_address,
+    )
+    .await
+}
+
+async fn start_gateway_with_config(
+    ingest: IngestConfig,
+    max_body_bytes: usize,
+    timeout_ms: u64,
+    ledger_address: SocketAddr,
+) -> IngestServer {
     let signing = SigningFixture::first();
     let (keys, _) = key_endpoint(&signing).await;
     let oidc = verifier("example/*", format!("{}/jwks", keys.url));
@@ -79,7 +96,7 @@ async fn start_gateway(
         ledger_url: format!("http://{ledger_address}/unused?configuration=ignored"),
         max_body_bytes,
         request_timeout: Duration::from_millis(timeout_ms),
-        ingest: ingest_config(allowance),
+        ingest,
     };
     let logs = CapturedLogs::default();
     let writer = logs.clone();
