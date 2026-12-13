@@ -21,7 +21,7 @@ uv = "0.13.13"
 node = "26.14.0"
 gh = "2.106.1"
 "cargo:cargo-audit" = "0.23.0"
-"aqua:taiki-e/cargo-llvm-cov" = "0.9.3"
+"aqua:taiki-e/cargo-llvm-cov" = "0.9.4"
 "aqua:boyter/scc" = "4.1.0"
 
 [tasks.format]
