@@ -28,7 +28,7 @@ jobs:
     if: github.ref == 'refs/heads/main'
     permissions:
       contents: write
-    uses: christianpflugradt/repository-catalog/.github/workflows/release-plan.yml@8cd1538551f511be501394bdff3a8c7d8afc7415 # updates/workflows/release
+    uses: christianpflugradt/repository-catalog/.github/workflows/release-plan.yml@90094c142519ec5b75b88af943fef31f27a7aec2 # updates/workflows/release
     with:
       force: ${{ inputs.force }}
       major: ${{ inputs.major }}
@@ -40,7 +40,7 @@ jobs:
     permissions:
       contents: read
       actions: read
-    uses: christianpflugradt/repository-catalog/.github/workflows/release-readiness.yml@8cd1538551f511be501394bdff3a8c7d8afc7415 # updates/workflows/release
+    uses: christianpflugradt/repository-catalog/.github/workflows/release-readiness.yml@90094c142519ec5b75b88af943fef31f27a7aec2 # updates/workflows/release
     with:
       source-sha: ${{ needs.plan.outputs.source_sha }}
       required-jobs: check / Check
