@@ -1,12 +1,5 @@
 # Working on the Gateway
 
-## Why
-
-- `why/` is the source of truth for the gateway's behavior, responsibilities and decisions. Purpose, principles and direction of Please Behave are in the central Why repository (https://github.com/please-behave/why).
-- Write requirements and decisions together with the code that implements them, and record only what holds in the medium term.
-- Update `why/README.md` when an artifact kind is added.
-- Define the contract and acceptance criteria before changing behavior. If artifacts conflict or code differs from them, investigate before proceeding. Never silently redefine behavior.
-
 ## Boundaries
 
 - The gateway shares no state between instances and stores nothing. Counters and the GitHub OIDC signing-key cache live only in the memory of one instance.
