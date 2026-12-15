@@ -35,6 +35,12 @@
       "items": {
         "$ref": "#/$defs/assignment"
       }
+    },
+    "waivers": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/waiver"
+      }
     }
   },
   "$defs": {
@@ -102,6 +108,57 @@
         }
       ]
     },
+    "waiver": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "repository",
+        "rule_set",
+        "reason",
+        "expires"
+      ],
+      "properties": {
+        "repository": {
+          "$ref": "rule-set-registration.schema.json#/$defs/source"
+        },
+        "rule_set": {
+          "$ref": "#/$defs/rule_set"
+        },
+        "reason": {
+          "$ref": "rule-set-registration.schema.json#/$defs/text",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "expires": {
+          "$ref": "#/$defs/date"
+        }
+      }
+    },
+    "rule_set": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source",
+        "path",
+        "id"
+      ],
+      "properties": {
+        "source": {
+          "$ref": "rule-set-registration.schema.json#/$defs/source"
+        },
+        "path": {
+          "$ref": "rule-set-registration.schema.json#/$defs/path"
+        },
+        "id": {
+          "$ref": "rule-set-registration.schema.json#/$defs/id"
+        }
+      }
+    },
+    "date": {
+      "type": "string",
+      "format": "date",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}(?![\\s\\S])"
+    },
     "assignment": {
       "type": "object",
       "additionalProperties": false,
@@ -112,24 +169,7 @@
       ],
       "properties": {
         "rule_set": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "source",
-            "path",
-            "id"
-          ],
-          "properties": {
-            "source": {
-              "$ref": "rule-set-registration.schema.json#/$defs/source"
-            },
-            "path": {
-              "$ref": "rule-set-registration.schema.json#/$defs/path"
-            },
-            "id": {
-              "$ref": "rule-set-registration.schema.json#/$defs/id"
-            }
-          }
+          "$ref": "#/$defs/rule_set"
         },
         "classes": {
           "type": "array",
@@ -151,9 +191,7 @@
             ],
             "properties": {
               "date": {
-                "type": "string",
-                "format": "date",
-                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}(?![\\s\\S])"
+                "$ref": "#/$defs/date"
               },
               "minimum_version": {
                 "$ref": "rule-set-registration.schema.json#/$defs/version"

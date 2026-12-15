@@ -918,6 +918,7 @@ fn invalid_ingest_configuration_fails_without_echoing_the_input() {
         ("GATEWAY_POLICY_MAX_ASSIGNMENTS", "0".to_owned()),
         ("GATEWAY_POLICY_MAX_STAGES", "0".to_owned()),
         ("GATEWAY_POLICY_MAX_REPOSITORIES", "0".to_owned()),
+        ("GATEWAY_POLICY_MAX_WAIVERS", "0".to_owned()),
     ] {
         let result = support::command(env!("CARGO_BIN_EXE_gateway"))
             .env("GATEWAY_LEDGER_URL", "http://ledger.test")

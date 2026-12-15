@@ -28,7 +28,7 @@ The gateway is configured through environment variables. It exits before serving
 
 The gateway writes structured JSON logs to standard error, one line per request with its route, status, duration and, for every status other than 2xx, a reason. For each request it generates an ID, returns it in the `X-Request-Id` response header, writes it as `span.request_id` on every line of the request and sends it to the ledger in `X-Request-Id`. Every response other than 2xx except 401 carries its reason in the `X-Reason` header ([codes](why/contracts/ingest/attestation.md#reasons-for-rejections)). The logs omit credentials, submitted documents and ledger response bodies.
 
-The [policy registration contract](why/contracts/ingest/policy-registration.md) lists the five `GATEWAY_POLICY_MAX_*` settings and their defaults.
+The [policy registration contract](why/contracts/ingest/policy-registration.md) lists the six `GATEWAY_POLICY_MAX_*` settings and their defaults.
 
 ## Ingest
 

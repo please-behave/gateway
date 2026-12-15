@@ -1,4 +1,4 @@
-use std::cmp::Ordering;
+use std::{cmp::Ordering, collections::HashSet};
 
 use anyhow::{Context, Result, anyhow};
 use jsonschema::{Registry, Validator};
@@ -20,6 +20,7 @@ pub(crate) struct PolicyLimits {
     pub(crate) assignments: usize,
     pub(crate) stages: usize,
     pub(crate) repositories: usize,
+    pub(crate) waivers: usize,
 }
 
 impl Default for PolicyLimits {
@@ -30,6 +31,7 @@ impl Default for PolicyLimits {
             assignments: 100,
             stages: 256,
             repositories: 256,
+            waivers: 256,
         }
     }
 }
@@ -43,6 +45,7 @@ impl PolicyLimits {
             assignments: positive("GATEWAY_POLICY_MAX_ASSIGNMENTS", defaults.assignments)?,
             stages: positive("GATEWAY_POLICY_MAX_STAGES", defaults.stages)?,
             repositories: positive("GATEWAY_POLICY_MAX_REPOSITORIES", defaults.repositories)?,
+            waivers: positive("GATEWAY_POLICY_MAX_WAIVERS", defaults.waivers)?,
         })
     }
 }
@@ -146,7 +149,27 @@ fn valid_policy(policy: &Value, limits: &PolicyLimits) -> Option<()> {
             return None;
         }
     }
-    Some(())
+    valid_waivers(document, limits.waivers)
+}
+
+fn valid_waivers(document: &Value, limit: usize) -> Option<()> {
+    let Some(waivers) = document.get("waivers") else {
+        return Some(());
+    };
+    let waivers = waivers.as_array()?;
+    let mut identities = HashSet::new();
+    let valid = waivers.len() <= limit
+        && waivers.iter().all(|waiver| {
+            valid_repository(&waiver["repository"])
+                && valid_repository(&waiver["rule_set"]["source"])
+                && identities.insert((
+                    waiver["repository"].as_str(),
+                    waiver["rule_set"]["source"].as_str(),
+                    waiver["rule_set"]["path"].as_str(),
+                    waiver["rule_set"]["id"].as_str(),
+                ))
+        });
+    valid.then_some(())
 }
 
 fn valid_stages(stages: &[Value]) -> bool {

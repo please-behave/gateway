@@ -21,6 +21,10 @@ Validation follows the ledger's policy registration and document contracts
 numerically equal, so `A.B` equals `A.B.0`. Assignments must reference
 declared classes. Each assignment's stage dates must be real and unique, and
 its minimum versions must stay the same or increase when sorted by date.
+The optional `waivers` list follows the same contracts: each waiver names a
+repository and a Rule Set with normalized identities, a `reason` of 1 to 1,024
+characters and a real `expires` calendar date. A repository and Rule Set may
+appear at most once. An absent and an empty list are equivalent.
 
 Positive integer settings govern the collection bounds. The configured
 gateway body limit applies to the incoming request. The forwarded JSON must
@@ -34,6 +38,7 @@ with `body_too_large`.
 | `GATEWAY_POLICY_MAX_ASSIGNMENTS` | 100 | Assignments per document |
 | `GATEWAY_POLICY_MAX_STAGES` | 256 | Total stages across a document |
 | `GATEWAY_POLICY_MAX_REPOSITORIES` | 256 | Repositories per explicit list |
+| `GATEWAY_POLICY_MAX_WAIVERS` | 256 | Waivers per document |
 
 The gateway forwards the batch once with `sender` set to the verified
 repository and `ref` set to the verified branch. It returns HTTP 200 with the

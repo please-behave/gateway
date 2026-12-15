@@ -130,6 +130,113 @@ async fn rejects_unverified_policy_attribution_and_invalid_branches() {
     assert!(ledger.requests.try_recv().is_err());
 }
 
+fn waiver() -> Value {
+    json!({
+        "repository": "github.com/example/legacy",
+        "rule_set": {"source": "git.example.org/team/rules", "path": ".", "id": "base"},
+        "reason": "Migration pending",
+        "expires": "2027-06-30"
+    })
+}
+
+fn with_waivers(waivers: Value) -> Value {
+    let mut request = batch();
+    request["policies"][0]["document"]["waivers"] = waivers;
+    request
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn forwards_valid_waivers_and_accepts_an_empty_or_absent_list() {
+    let ledger = LedgerStub::reply(200, &receipt(&["created"]).to_string());
+    let gateway = start_gateway(10, 8192, 1000, ledger.address).await;
+    let token = branch_token(Some(json!(BRANCH)));
+    let mut other = waiver();
+    other["rule_set"]["id"] = json!("other");
+    let mut longest = waiver();
+    longest["reason"] = json!("x".repeat(1024));
+    let accepted = [
+        with_waivers(json!([waiver(), other])),
+        with_waivers(json!([longest])),
+        with_waivers(json!([])),
+        batch(),
+    ];
+    for request in accepted {
+        expect_status(&register(&gateway, &token, &request), 200);
+        let (_, body) = ledger
+            .requests
+            .recv_timeout(Duration::from_secs(1))
+            .unwrap();
+        let forwarded: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(
+            forwarded["policies"][0]["document"]["waivers"],
+            request["policies"][0]["document"]["waivers"]
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn rejects_invalid_waivers_and_enforces_the_waiver_bound() {
+    let ledger = LedgerStub::reply(200, "{}");
+    let gateway = start_gateway(40, 1_048_576, 1000, ledger.address).await;
+    let token = branch_token(Some(json!(BRANCH)));
+    let too_many = with_waivers(json!(
+        (0..257)
+            .map(|index| {
+                let mut waiver = waiver();
+                waiver["repository"] = json!(format!("github.com/example/repo-{index}"));
+                waiver
+            })
+            .collect::<Vec<_>>()
+    ));
+    let mut invalid = vec![
+        with_waivers(json!({})),
+        with_waivers(json!([waiver(), waiver()])),
+        too_many.clone(),
+    ];
+    for (pointer, value) in [
+        ("/repository", json!("example.org:443/team/legacy")),
+        ("/repository", json!("")),
+        ("/rule_set/source", json!("example.org:443/team/rules")),
+        ("/rule_set/path", json!("/absolute")),
+        ("/rule_set/id", json!("Bad ID")),
+        ("/rule_set", json!("base")),
+        ("/reason", json!("")),
+        ("/reason", json!("x".repeat(1025))),
+        ("/reason", json!(7)),
+        ("/expires", json!("2027-02-29")),
+        ("/expires", json!("2027-6-30")),
+        ("/expires", json!("2027-06-30T00:00:00Z")),
+        ("/expires", json!(2027)),
+    ] {
+        let mut entry = waiver();
+        *entry.pointer_mut(pointer).unwrap() = value;
+        invalid.push(with_waivers(json!([entry])));
+    }
+    for field in ["repository", "rule_set", "reason", "expires"] {
+        let mut entry = waiver();
+        entry.as_object_mut().unwrap().remove(field);
+        invalid.push(with_waivers(json!([entry])));
+    }
+    let mut extra = waiver();
+    extra["note"] = json!("x");
+    invalid.push(with_waivers(json!([extra])));
+    for request in &invalid {
+        expect_reason(
+            &register(&gateway, &token, request),
+            400,
+            "invalid_document",
+        );
+    }
+    assert!(ledger.requests.try_recv().is_err());
+
+    let ledger = LedgerStub::reply(200, &receipt(&["created"]).to_string());
+    let mut config = ingest_config(1);
+    config.policy_limits.waivers = 257;
+    let gateway = start_gateway_with_config(config, 1_048_576, 1000, ledger.address).await;
+    expect_status(&register(&gateway, &token, &too_many), 200);
+    assert!(ledger.requests.recv_timeout(Duration::from_secs(1)).is_ok());
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn rejects_invalid_policy_documents_and_duplicate_keys() {
     let ledger = LedgerStub::reply(200, "{}");
