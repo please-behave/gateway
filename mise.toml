@@ -16,7 +16,7 @@ includes = [
 [tools]
 "github:please-behave/cli" = "4.1.0"
 rust = { version = "1.100.1", profile = "minimal", components = "rustfmt,clippy,llvm-tools" }
-python = "3.15.2"
+python = "3.15.3"
 uv = "0.13.13"
 node = "26.15.0"
 gh = "2.106.1"
