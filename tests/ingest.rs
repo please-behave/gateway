@@ -1,4 +1,4 @@
-//! @verifies REQ-0002, REQ-0003, REQ-0005, REQ-0006, REQ-0007, REQ-0008, REQ-0009, REQ-0010, REQ-0013, REQ-0019, REQ-0020, REQ-0021, REQ-0022, REQ-0023, REQ-0024
+//! @verifies REQ-0002, REQ-0003, REQ-0005, REQ-0006, REQ-0007, REQ-0008, REQ-0009, REQ-0010, REQ-0013, REQ-0019, REQ-0020, REQ-0021, REQ-0022, REQ-0023, REQ-0024, REQ-0026
 
 #[path = "support/ingest.rs"]
 mod fixtures;
@@ -25,6 +25,7 @@ const RECEIPT: &str = r#"{"id":"0198b0a7-46a8-7000-8000-000000000001"}"#;
 const RELEASE_COMMIT: &str = "0123456789ABCDEF0123456789ABCDEF01234567";
 const RUN_ID: &str = "550e8400-E29B-41d4-a716-446655440000";
 const COMMIT_LINKS: &str = "/v1/commit-links";
+const PUSHES: &str = "/v1/pushes";
 
 fn entry(sender: &str, key: &str) -> String {
     format!("{sender}:{:x}", Sha256::digest(key.as_bytes()))
@@ -330,6 +331,232 @@ fn rejects_unexpected_commit_link_receipts() {
         assert!(ledger.requests.try_recv().is_ok());
         assert!(ledger.requests.try_recv().is_err());
     }
+}
+
+fn push_record() -> Value {
+    json!({
+        "repository": "GitHub.COM/Example/Project",
+        "run_id": RUN_ID,
+        "ref_updates": [
+            {"ref": "refs/heads/main", "old": RELEASE_COMMIT, "new": "a".repeat(64)},
+            {"ref": "refs/heads/topic", "old": null, "new": RELEASE_COMMIT},
+        ],
+        "commits": [
+            {"commit": RELEASE_COMMIT, "run_ids": [RUN_ID, "550e8400-e29b-41d4-a716-446655440001"]},
+            {"commit": "a".repeat(64), "run_ids": []},
+        ],
+        "truncated": true,
+    })
+}
+
+#[test]
+fn forwards_api_key_push_records_with_the_authenticated_sender_and_shared_allowance() {
+    let ledger = LedgerStub::reply(201, "");
+    let gateway = start_with_ledger(&entry("Build", FIRST_KEY), 1, 65536, 1000, ledger.address);
+    let mut record = push_record();
+    expect_status(
+        &post(
+            gateway.address,
+            PUSHES,
+            Some(FIRST_KEY),
+            "",
+            &record.to_string(),
+        ),
+        201,
+    );
+    let (headers, body) = ledger.requests.try_recv().unwrap();
+    assert_eq!(headers[0], "POST /v1/pushes HTTP/1.1");
+    record["repository"] = json!("github.com/example/project");
+    record["sender"] = json!("Build");
+    assert_eq!(serde_json::from_slice::<Value>(&body).unwrap(), record);
+    expect_status(&submit(&gateway, Some(FIRST_KEY), "", VALID), 429);
+    assert!(ledger.requests.try_recv().is_err());
+}
+
+#[test]
+fn admits_push_records_without_a_run_id_from_an_api_key_without_execution_points() {
+    let ledger = LedgerStub::reply(201, "");
+    let gateway = start_with_ledger(&entry("Build", FIRST_KEY), 2, 65536, 1000, ledger.address);
+    let mut record = push_record();
+    record.as_object_mut().unwrap().remove("run_id");
+    expect_status(
+        &post(
+            gateway.address,
+            PUSHES,
+            Some(FIRST_KEY),
+            "",
+            &record.to_string(),
+        ),
+        201,
+    );
+    let (_, body) = ledger.requests.try_recv().unwrap();
+    assert!(
+        serde_json::from_slice::<Value>(&body)
+            .unwrap()
+            .get("run_id")
+            .is_none()
+    );
+}
+
+#[test]
+fn rejects_invalid_push_records_before_delivery() {
+    let ledger = LedgerStub::reply(201, "");
+    let gateway = start_with_ledger(
+        &entry("Build", FIRST_KEY),
+        100,
+        65_536,
+        1000,
+        ledger.address,
+    );
+    expect_status(&post(gateway.address, PUSHES, None, "", "{"), 401);
+    let update = json!({"ref": "refs/heads/main", "old": null, "new": RELEASE_COMMIT});
+    let commit = json!({"commit": RELEASE_COMMIT, "run_ids": [RUN_ID]});
+    let mut invalid = vec![
+        ("repository", json!("")),
+        ("repository", json!("a".repeat(2049))),
+        ("repository", json!("github.com/example/pro\0ject")),
+        ("run_id", json!("not-a-uuid")),
+        ("ref_updates", json!([])),
+        ("ref_updates", json!(vec![update.clone(); 21])),
+        (
+            "ref_updates",
+            json!([{"ref": "", "old": null, "new": RELEASE_COMMIT}]),
+        ),
+        (
+            "ref_updates",
+            json!([{"ref": "refs/a\0b", "old": null, "new": RELEASE_COMMIT}]),
+        ),
+        ("ref_updates", json!([{"ref": "r", "new": RELEASE_COMMIT}])),
+        (
+            "ref_updates",
+            json!([{"ref": "r", "old": "0123456", "new": RELEASE_COMMIT}]),
+        ),
+        (
+            "ref_updates",
+            json!([{"ref": "r", "old": null, "new": null}]),
+        ),
+        (
+            "ref_updates",
+            json!([{"ref": "r", "old": null, "new": RELEASE_COMMIT, "extra": 1}]),
+        ),
+        ("commits", json!([])),
+        ("commits", json!(vec![commit.clone(); 101])),
+        ("commits", json!([{"commit": "0123456", "run_ids": []}])),
+        ("commits", json!([{"commit": RELEASE_COMMIT}])),
+        (
+            "commits",
+            json!([{"commit": RELEASE_COMMIT, "run_ids": vec![RUN_ID; 101]}]),
+        ),
+        (
+            "commits",
+            json!([{"commit": RELEASE_COMMIT, "run_ids": ["not-a-uuid"]}]),
+        ),
+        (
+            "commits",
+            json!(vec![
+                json!({"commit": RELEASE_COMMIT, "run_ids": vec![RUN_ID; 100]});
+                11
+            ]),
+        ),
+        ("truncated", json!("true")),
+        ("sender", json!("impersonator")),
+    ];
+    invalid.push(("unknown", json!(1)));
+    for (field, value) in invalid {
+        let mut record = push_record();
+        record[field] = value;
+        expect_status(
+            &post(
+                gateway.address,
+                PUSHES,
+                Some(FIRST_KEY),
+                "",
+                &record.to_string(),
+            ),
+            400,
+        );
+    }
+    let mut missing = push_record();
+    missing.as_object_mut().unwrap().remove("truncated");
+    let duplicate = push_record()
+        .to_string()
+        .replacen('{', r#"{"repository":"duplicate","#, 1);
+    for body in ["{".to_owned(), missing.to_string(), duplicate] {
+        expect_status(
+            &post(gateway.address, PUSHES, Some(FIRST_KEY), "", &body),
+            400,
+        );
+    }
+    let small = start_with_ledger(&entry("Build", FIRST_KEY), 1, 1024, 1000, ledger.address);
+    expect_status(
+        &post(
+            small.address,
+            PUSHES,
+            Some(FIRST_KEY),
+            "",
+            &" ".repeat(1025),
+        ),
+        413,
+    );
+    assert!(ledger.requests.try_recv().is_err());
+}
+
+#[test]
+fn admits_the_most_run_ids_a_push_record_may_carry() {
+    let ledger = LedgerStub::reply(201, "");
+    let gateway = start_with_ledger(&entry("Build", FIRST_KEY), 5, 65_536, 1000, ledger.address);
+    let mut record = push_record();
+    record["commits"] = json!(vec![
+        json!({"commit": RELEASE_COMMIT, "run_ids": vec![RUN_ID; 100]});
+        10
+    ]);
+    expect_status(
+        &post(
+            gateway.address,
+            PUSHES,
+            Some(FIRST_KEY),
+            "",
+            &record.to_string(),
+        ),
+        201,
+    );
+    record["repository"] = json!("github.com/example/project");
+    record["sender"] = json!("Build");
+    let (_, body) = ledger.requests.try_recv().unwrap();
+    assert_eq!(serde_json::from_slice::<Value>(&body).unwrap(), record);
+}
+
+#[test]
+fn maps_each_ledger_outcome_of_a_push_record() {
+    let record = push_record().to_string();
+    for (status, body, expected) in [
+        (200, "", 502),
+        (201, "{}", 502),
+        (400, "", 502),
+        (500, "", 503),
+    ] {
+        let ledger = LedgerStub::reply(status, body);
+        let gateway = start_with_ledger(&entry("Build", FIRST_KEY), 1, 65536, 1000, ledger.address);
+        expect_status(
+            &post(gateway.address, PUSHES, Some(FIRST_KEY), "", &record),
+            expected,
+        );
+        assert!(ledger.requests.try_recv().is_ok());
+        assert!(ledger.requests.try_recv().is_err());
+    }
+    let unreachable =
+        start_with_ledger(&entry("Build", FIRST_KEY), 1, 65536, 1000, unused_address());
+    expect_status(
+        &post(unreachable.address, PUSHES, Some(FIRST_KEY), "", &record),
+        503,
+    );
+    let delay = Duration::from_millis(400);
+    let slow = LedgerStub::start(201, String::new(), String::new(), delay, Duration::ZERO);
+    let gateway = start_with_ledger(&entry("Build", FIRST_KEY), 1, 65536, 150, slow.address);
+    expect_status(
+        &post(gateway.address, PUSHES, Some(FIRST_KEY), "", &record),
+        504,
+    );
 }
 
 #[test]

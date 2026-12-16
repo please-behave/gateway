@@ -141,6 +141,7 @@ impl Receipt for AttestationReceipt {
 #[derive(Clone, Copy)]
 pub(crate) enum FactReceipt {
     CommitLink,
+    Push,
     Release,
     Deployment,
 }
@@ -159,12 +160,19 @@ enum FactOutcomeKind {
     Conflict,
 }
 
+impl FactReceipt {
+    fn is_creation_only(self) -> bool {
+        matches!(self, Self::CommitLink | Self::Push)
+    }
+}
+
 impl Receipt for FactReceipt {
     const INVALID_MESSAGE: &'static str = "invalid ledger fact receipt";
 
     fn path(&self) -> &'static str {
         match self {
             Self::CommitLink => "/v1/commit-links",
+            Self::Push => "/v1/pushes",
             Self::Release => "/v1/facts/releases",
             Self::Deployment => "/v1/facts/deployments",
         }
@@ -177,7 +185,7 @@ impl Receipt for FactReceipt {
     fn accepts_status(&self, status: StatusCode) -> bool {
         match status {
             StatusCode::CREATED => true,
-            StatusCode::OK => !matches!(self, Self::CommitLink),
+            StatusCode::OK => !self.is_creation_only(),
             StatusCode::CONFLICT => matches!(self, Self::Release),
             StatusCode::BAD_REQUEST => matches!(self, Self::Deployment),
             _ => false,
@@ -185,7 +193,7 @@ impl Receipt for FactReceipt {
     }
 
     fn decode(self, status: StatusCode, body: &[u8]) -> Option<Response> {
-        if matches!(self, Self::CommitLink) || status == StatusCode::BAD_REQUEST {
+        if self.is_creation_only() || status == StatusCode::BAD_REQUEST {
             return body.is_empty().then(|| match status {
                 StatusCode::BAD_REQUEST => Reason::TargetUnregistered.into_response(),
                 _ => status.into_response(),

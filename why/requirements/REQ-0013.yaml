@@ -17,7 +17,7 @@ description: >-
   requests that need that fetch. Readiness must not probe GitHub.
   After body validation, return an empty 403 if a registered rule source, a
   registered Rule Set source, or the repository of an attestation, commit link,
-  or release fact differs from the GitHub OIDC sender. A Rule Set can reference
+  push record or release fact differs from the GitHub OIDC sender. A Rule Set can reference
   member rules from other repositories.
 rationale: >-
   The gateway can attribute workflow submissions to a repository and enforce

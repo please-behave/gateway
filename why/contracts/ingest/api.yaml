@@ -1,6 +1,6 @@
 id: API-0001
 name: Public ingest
-version: 2
+version: 3
 contracts:
   - id: CON-0001
     name: Submit an attestation
@@ -120,3 +120,16 @@ contracts:
       - REQ-0022
       - REQ-0024
       - REQ-0025
+  - id: CON-0009
+    name: Submit a push record
+    document: push.md
+    schema: push.schema.json
+    requirements:
+      - REQ-0002
+      - REQ-0003
+      - REQ-0005
+      - REQ-0006
+      - REQ-0010
+      - REQ-0013
+      - REQ-0022
+      - REQ-0026

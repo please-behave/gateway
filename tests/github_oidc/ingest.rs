@@ -1,4 +1,4 @@
-//! @verifies REQ-0002, REQ-0003, REQ-0006, REQ-0010, REQ-0011, REQ-0012, REQ-0013, REQ-0014, REQ-0015, REQ-0016, REQ-0017, REQ-0018, REQ-0021, REQ-0022, REQ-0023
+//! @verifies REQ-0002, REQ-0003, REQ-0006, REQ-0010, REQ-0011, REQ-0012, REQ-0013, REQ-0014, REQ-0015, REQ-0016, REQ-0017, REQ-0018, REQ-0021, REQ-0022, REQ-0023, REQ-0026
 
 use super::{
     ATTESTATIONS, INVALID, REPOSITORY, Server, SigningFixture, ingest_config, key_endpoint,
@@ -444,6 +444,46 @@ async fn commit_links_require_the_normalized_oidc_repository() {
     link["repository"] = json!(REPOSITORY);
     link["sender"] = json!(REPOSITORY);
     assert_eq!(serde_json::from_slice::<Value>(&body).unwrap(), link);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn push_records_require_the_normalized_oidc_repository() {
+    let ledger = LedgerStub::reply(201, "");
+    let gateway = start_gateway(2, 4096, 1000, ledger.address).await;
+    let mut record = json!({
+        "repository": "github.com/unrelated/project",
+        "ref_updates": [{"ref": "refs/heads/main", "old": null, "new": RELEASE_COMMIT}],
+        "commits": [{"commit": RELEASE_COMMIT, "run_ids": ["550e8400-e29b-41d4-a716-446655440000"]}],
+        "truncated": false,
+    });
+    let path = "/v1/pushes";
+    expect_status(
+        &post(
+            &gateway,
+            path,
+            Some(&gateway.token),
+            "",
+            &record.to_string(),
+        ),
+        403,
+    );
+    assert!(ledger.requests.try_recv().is_err());
+
+    record["repository"] = json!(REPOSITORY.to_uppercase());
+    expect_status(
+        &post(
+            &gateway,
+            path,
+            Some(&gateway.token),
+            "",
+            &record.to_string(),
+        ),
+        201,
+    );
+    let (_, body) = ledger.requests.try_recv().unwrap();
+    record["repository"] = json!(REPOSITORY);
+    record["sender"] = json!(REPOSITORY);
+    assert_eq!(serde_json::from_slice::<Value>(&body).unwrap(), record);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

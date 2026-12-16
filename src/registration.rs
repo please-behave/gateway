@@ -248,7 +248,11 @@ impl<'de> Visitor<'de> for JsonVisitor {
     type Value = StrictJson;
 
     fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("a JSON string, boolean, signed 64-bit integer, array or object")
+        formatter.write_str("a JSON null, string, boolean, signed 64-bit integer, array or object")
+    }
+
+    fn visit_unit<E: Error>(self) -> Result<StrictJson, E> {
+        Ok(StrictJson(Value::Null))
     }
 
     fn visit_str<E: Error>(self, value: &str) -> Result<StrictJson, E> {

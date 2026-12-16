@@ -37,10 +37,12 @@ use crate::{
 
 const SCHEMA: &[u8] = include_bytes!("../why/contracts/ingest/attestation.schema.json");
 const COMMIT_LINK_SCHEMA: &[u8] = include_bytes!("../why/contracts/ingest/commit-link.schema.json");
+const PUSH_SCHEMA: &[u8] = include_bytes!("../why/contracts/ingest/push.schema.json");
 const RELEASE_SCHEMA: &[u8] = include_bytes!("../why/contracts/ingest/release-fact.schema.json");
 const DEPLOYMENT_SCHEMA: &[u8] =
     include_bytes!("../why/contracts/ingest/deployment-fact.schema.json");
 const RATE_WINDOW: Duration = Duration::from_secs(60);
+const MAX_PUSH_RUN_IDS: usize = 1000;
 const DEFAULT_REQUESTS_PER_MINUTE: usize = 60;
 
 #[derive(Clone)]
@@ -182,6 +184,7 @@ struct Ingest {
     requests_per_minute: usize,
     validator: jsonschema::Validator,
     commit_link_validator: jsonschema::Validator,
+    push_validator: jsonschema::Validator,
     registration_validator: jsonschema::Validator,
     rule_set_registration_validator: jsonschema::Validator,
     target_registration_validator: jsonschema::Validator,
@@ -320,6 +323,7 @@ pub(crate) fn routes(
         requests_per_minute: config.ingest.requests_per_minute,
         validator,
         commit_link_validator: bundled_validator(COMMIT_LINK_SCHEMA, "commit link")?,
+        push_validator: bundled_validator(PUSH_SCHEMA, "push record")?,
         registration_validator: RegistrationKind::Rules.validator()?,
         rule_set_registration_validator: RegistrationKind::RuleSets.validator()?,
         target_registration_validator: RegistrationKind::Targets.validator()?,
@@ -367,7 +371,12 @@ pub(crate) fn routes(
     for (receipt, admission, body_limit) in [
         (
             FactReceipt::CommitLink,
-            ingest_admission,
+            ingest_admission.clone(),
+            config.max_body_bytes,
+        ),
+        (
+            FactReceipt::Push,
+            ingest_admission.clone(),
             config.max_body_bytes,
         ),
         (
@@ -613,20 +622,26 @@ async fn record_fact(
     };
     let validator = match receipt {
         FactReceipt::CommitLink => &state.commit_link_validator,
+        FactReceipt::Push => &state.push_validator,
         FactReceipt::Release => &state.release_validator,
         FactReceipt::Deployment => &state.deployment_validator,
     };
     if !validator.is_valid(&fact) {
         return Reason::InvalidDocument.into_response();
     }
-    if matches!(receipt, FactReceipt::CommitLink) {
+    if matches!(receipt, FactReceipt::Push) && run_id_count(&fact) > MAX_PUSH_RUN_IDS {
+        return Reason::InvalidDocument.into_response();
+    }
+    if matches!(receipt, FactReceipt::CommitLink | FactReceipt::Push) {
         let Some(normalized) = normalize_repository(fact) else {
             return Reason::InvalidDocument.into_response();
         };
         fact = normalized;
     }
-    if matches!(receipt, FactReceipt::CommitLink | FactReceipt::Release)
-        && let Some(repository) = admitted.required_repository()
+    if matches!(
+        receipt,
+        FactReceipt::CommitLink | FactReceipt::Push | FactReceipt::Release
+    ) && let Some(repository) = admitted.required_repository()
         && fact["repository"].as_str() != Some(repository)
     {
         return Reason::RepositoryMismatch.into_response();
@@ -636,11 +651,21 @@ async fn record_fact(
     }
 
     fact["sender"] = admitted.sender.as_ref().into();
-    if !matches!(receipt, FactReceipt::CommitLink) {
+    if matches!(receipt, FactReceipt::Release | FactReceipt::Deployment) {
         fact["auth_method"] = "github_oidc".into();
     }
     let request = state.ledger.request(&receipt).json(&fact);
     Ledger::deliver(request, admitted.deadline, &request_id, receipt).await
+}
+
+fn run_id_count(push: &serde_json::Value) -> usize {
+    push["commits"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|commit| commit["run_ids"].as_array())
+        .map(Vec::len)
+        .sum()
 }
 
 async fn read_body(request: Request, deadline: Deadline) -> Result<Bytes, Reason> {

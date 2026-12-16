@@ -1,0 +1,99 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Public push record request",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "repository",
+    "ref_updates",
+    "commits",
+    "truncated"
+  ],
+  "properties": {
+    "repository": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2048,
+      "not": {
+        "pattern": "\\u0000"
+      }
+    },
+    "run_id": {
+      "$ref": "#/$defs/runId"
+    },
+    "ref_updates": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ref",
+          "old",
+          "new"
+        ],
+        "properties": {
+          "ref": {
+            "type": "string",
+            "minLength": 1,
+            "not": {
+              "pattern": "\\u0000"
+            }
+          },
+          "old": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/objectId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "new": {
+            "$ref": "#/$defs/objectId"
+          }
+        }
+      }
+    },
+    "commits": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 100,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "commit",
+          "run_ids"
+        ],
+        "properties": {
+          "commit": {
+            "$ref": "#/$defs/objectId"
+          },
+          "run_ids": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "$ref": "#/$defs/runId"
+            }
+          }
+        }
+      }
+    },
+    "truncated": {
+      "type": "boolean"
+    }
+  },
+  "$defs": {
+    "objectId": {
+      "type": "string",
+      "pattern": "^(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})(?![\\s\\S])"
+    },
+    "runId": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}(?![\\s\\S])"
+    }
+  }
+}
