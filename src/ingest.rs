@@ -18,7 +18,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::post,
 };
-use rand::{TryRngCore, rngs::OsRng};
+use rand::{TryRng, rngs::SysRng};
 use sha2::{Digest, Sha256};
 use subtle::{ConditionallySelectable, ConstantTimeEq};
 use tokio::time::{Instant as Deadline, timeout_at};
@@ -165,7 +165,7 @@ pub fn keygen(label: &str) -> Result<()> {
         bail!("sender must be 1 to 128 ASCII letters, digits, dots, underscores or hyphens");
     };
     let mut random = [0u8; 32];
-    if OsRng.try_fill_bytes(&mut random).is_err() {
+    if SysRng.try_fill_bytes(&mut random).is_err() {
         bail!("failed to generate a key from the operating system's random source");
     }
     let mut key = String::with_capacity(random.len() * 2);
