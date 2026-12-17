@@ -187,6 +187,42 @@ fn validates_and_preserves_optional_run_ids_on_attestations() {
 }
 
 #[test]
+fn validates_and_preserves_optional_result_durations() {
+    let ledger = LedgerStub::reply(201, RECEIPT);
+    let gateway = start_with_ledger(&entry("Build", FIRST_KEY), 20, 1024, 1000, ledger.address);
+    let mut attestation: Value = serde_json::from_str(VALID).unwrap();
+    let invalid = ["-1", "86400001", "1.5", "5.0", "1e3", "\"5\"", "null"];
+    for duration in invalid {
+        let body = serde_json::to_string(&attestation).unwrap().replace(
+            r#""status":"WARN""#,
+            &format!(r#""status":"WARN","duration_ms":{duration}"#),
+        );
+        expect_status(&submit(&gateway, Some(FIRST_KEY), "", &body), 400);
+    }
+    assert!(ledger.requests.try_recv().is_err());
+
+    expect_status(
+        &submit(&gateway, Some(FIRST_KEY), "", &attestation.to_string()),
+        201,
+    );
+    let (_, body) = ledger.requests.try_recv().unwrap();
+    assert!(!String::from_utf8_lossy(&body).contains("duration_ms"));
+
+    for duration in [0, 1234, 86_400_000] {
+        attestation["results"][0]["duration_ms"] = json!(duration);
+        expect_status(
+            &submit(&gateway, Some(FIRST_KEY), "", &attestation.to_string()),
+            201,
+        );
+        let (_, body) = ledger.requests.try_recv().unwrap();
+        assert_eq!(
+            serde_json::from_slice::<Value>(&body).unwrap(),
+            json!({"sender": "Build", "attestation": attestation})
+        );
+    }
+}
+
+#[test]
 fn validates_and_preserves_optional_contexts_at_any_execution_point() {
     let ledger = LedgerStub::reply(201, RECEIPT);
     let gateway = start_with_ledger(&entry("Build", FIRST_KEY), 10, 1024, 1000, ledger.address);

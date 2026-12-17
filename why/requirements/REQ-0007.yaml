@@ -19,6 +19,9 @@ description: >-
   rule identity fields and either omit both version and digest or supply both
   within the syntax and bounds of the canonical ledger format. The digest may
   use any scheme, so results of earlier clients stay acceptable.
+  A result may omit duration_ms. When present, it must be an integer from 0 to
+  86,400,000 milliseconds, matching the canonical ledger format; absent means
+  unknown.
   Attestations may omit the bound Rule Sets array or supply it empty. Each
   supplied binding must contain the bounded Rule Set identity, owner-assigned
   version and the execution points at which the set was bound, within the
@@ -32,6 +35,7 @@ decisions:
   - why:DEC-0039
   - why:DEC-0042
   - why:DEC-0018
+  - why:DEC-0048
   - why:DEC-0029
   - why:DEC-0031
   - why:DEC-0034

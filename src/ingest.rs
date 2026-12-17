@@ -468,6 +468,17 @@ fn unauthorized() -> Response {
     ([(WWW_AUTHENTICATE, "Bearer")], Reason::Unauthorized).into_response()
 }
 
+// JSON Schema accepts 5.0 as an integer, but the ledger rejects every float.
+fn has_float_duration(attestation: &serde_json::Value) -> bool {
+    attestation["results"].as_array().is_some_and(|results| {
+        results.iter().any(|result| {
+            result
+                .get("duration_ms")
+                .is_some_and(|duration| duration.as_u64().is_none())
+        })
+    })
+}
+
 async fn attest(
     State(state): State<Arc<Ingest>>,
     axum::Extension(admitted): axum::Extension<Admitted>,
@@ -488,7 +499,7 @@ async fn attest(
             .entry("execution_points")
             .or_insert_with(|| serde_json::Value::Array(Vec::new()));
     }
-    if !state.validator.is_valid(&attestation) {
+    if !state.validator.is_valid(&attestation) || has_float_duration(&attestation) {
         return Reason::InvalidDocument.into_response();
     }
     let Some(attestation) = normalize_repository(attestation) else {

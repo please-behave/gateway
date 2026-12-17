@@ -36,6 +36,7 @@
           "id": { "type": "string", "minLength": 1, "maxLength": 512 },
           "kind": { "enum": ["check", "review", "integrity"] },
           "status": { "enum": ["PASS", "FAIL", "ERROR", "NOT_RUN", "WARN"] },
+          "duration_ms": { "type": "integer", "minimum": 0, "maximum": 86400000 },
           "rule": {
             "type": "object",
             "additionalProperties": false,

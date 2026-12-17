@@ -87,6 +87,15 @@ This optional extension retains the existing API and document format versions.
 The gateway accepts attestations that omit `rule` and forwards supplied rule
 metadata unchanged in the canonical ledger envelope.
 
+## Result duration
+
+Each result may include `duration_ms`, the self-reported duration of the rule
+in milliseconds (why:DEC-0048). It is an integer from 0 to 86,400,000; a
+negative value, a larger value, a float, a string or `null` is rejected with
+`400 Bad Request`. Absent means unknown. The gateway forwards a supplied
+value unchanged and leaves an omitted field absent. This optional field
+retains the existing API and document format versions.
+
 ## Bound Rule Sets
 
 The optional `rule_sets` array reports the Rule Sets bound during the run
