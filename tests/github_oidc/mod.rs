@@ -229,8 +229,12 @@ async fn gateway(
 }
 
 fn ingest_config(allowance: usize) -> IngestConfig {
-    let keys =
-        [API_KEY, INVALID].map(|key| format!("fixture:{:x}", Sha256::digest(key.as_bytes())));
+    let keys = [API_KEY, INVALID].map(|key| {
+        format!(
+            "fixture:{}",
+            ingest::fixtures::hex(&Sha256::digest(key.as_bytes()))
+        )
+    });
     IngestConfig::for_tests(&keys.join(","), allowance)
 }
 

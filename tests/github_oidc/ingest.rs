@@ -19,7 +19,7 @@ use std::{
 use tracing::instrument::WithSubscriber;
 
 #[path = "../support/ingest.rs"]
-mod fixtures;
+pub(super) mod fixtures;
 #[path = "policy.rs"]
 mod policy;
 #[path = "../support/request.rs"]

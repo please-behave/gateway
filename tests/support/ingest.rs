@@ -162,3 +162,14 @@ pub(crate) fn expect_reason(response: &str, status: u16, reason: &str) {
     expect_status(response, status);
     assert_eq!(header(response, "x-reason"), Some(reason), "{response}");
 }
+
+pub(crate) fn hex(bytes: &[u8]) -> String {
+    use std::fmt::Write as _;
+
+    bytes
+        .iter()
+        .fold(String::with_capacity(bytes.len() * 2), |mut hex, byte| {
+            let _ = write!(hex, "{byte:02x}");
+            hex
+        })
+}

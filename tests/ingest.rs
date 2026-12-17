@@ -28,7 +28,10 @@ const COMMIT_LINKS: &str = "/v1/commit-links";
 const PUSHES: &str = "/v1/pushes";
 
 fn entry(sender: &str, key: &str) -> String {
-    format!("{sender}:{:x}", Sha256::digest(key.as_bytes()))
+    format!(
+        "{sender}:{}",
+        fixtures::hex(&Sha256::digest(key.as_bytes()))
+    )
 }
 
 fn start_ingest(keys: &str, allowance: usize, body_limit: usize) -> Gateway {

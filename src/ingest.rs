@@ -173,7 +173,11 @@ pub fn keygen(label: &str) -> Result<()> {
         write!(key, "{byte:02x}")?;
     }
     let hash = Sha256::digest(key.as_bytes());
-    println!("Key: {key}\nGATEWAY_API_KEYS entry: {}:{hash:x}", sender.0);
+    println!(
+        "Key: {key}\nGATEWAY_API_KEYS entry: {}:{}",
+        sender.0,
+        hex(&hash)
+    );
     Ok(())
 }
 
@@ -685,4 +689,13 @@ async fn read_body(request: Request, deadline: Deadline) -> Result<Bytes, Reason
         Ok(Err(error)) => Err(Reason::for_unreadable_body(error.status())),
         Err(_) => Err(Reason::RequestTimeout),
     }
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes
+        .iter()
+        .fold(String::with_capacity(bytes.len() * 2), |mut hex, byte| {
+            let _ = write!(hex, "{byte:02x}");
+            hex
+        })
 }

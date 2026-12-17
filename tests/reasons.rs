@@ -28,7 +28,7 @@ fn start(allowance: usize, body_limit: usize, timeout_ms: usize, ledger: SocketA
             .env("GATEWAY_LEDGER_URL", format!("http://{ledger}"))
             .env(
                 "GATEWAY_API_KEYS",
-                format!("build:{:x}", Sha256::digest(KEY.as_bytes())),
+                format!("build:{}", fixtures::hex(&Sha256::digest(KEY.as_bytes()))),
             )
             .env("GATEWAY_RATE_LIMIT_PER_MINUTE", allowance.to_string());
     })
