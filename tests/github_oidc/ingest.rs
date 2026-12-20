@@ -1,7 +1,7 @@
 //! @verifies REQ-0002, REQ-0003, REQ-0006, REQ-0010, REQ-0011, REQ-0012, REQ-0013, REQ-0014, REQ-0015, REQ-0016, REQ-0017, REQ-0018, REQ-0021, REQ-0022, REQ-0023, REQ-0026
 
 use super::{
-    ATTESTATIONS, INVALID, REPOSITORY, Server, SigningFixture, ingest_config, key_endpoint,
+    ATTESTATIONS, INVALID, REPOSITORY, Server, SigningFixture, claims, ingest_config, key_endpoint,
     verifier,
 };
 use crate::{Config, IngestConfig, gateway_routes, ledger::Ledger};
@@ -417,6 +417,74 @@ async fn forwards_the_optional_context_of_an_oidc_attestation_unchanged() {
         serde_json::from_slice::<Value>(&body).unwrap(),
         json!({"sender": REPOSITORY, "auth_method": "github_oidc", "attestation": attestation})
     );
+}
+
+fn token_with(extra: &[(&str, Value)]) -> String {
+    let fixture = SigningFixture::first();
+    let mut claims = claims("example/project");
+    for (name, value) in extra {
+        claims[*name] = value.clone();
+    }
+    fixture.sign(&claims, fixture.jwk["kid"].as_str().unwrap())
+}
+
+async fn forwarded_envelope(token: &str, body: &str) -> Value {
+    let ledger = LedgerStub::reply(201, RECEIPT);
+    let gateway = start_gateway(2, 4096, 1000, ledger.address).await;
+    expect_status(&submit(&gateway, Some(token), "", body), 201);
+    let (_, forwarded) = ledger.requests.try_recv().unwrap();
+    serde_json::from_slice(&forwarded).unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn forwards_the_address_of_the_run_attempt_from_the_verified_token() {
+    let token = token_with(&[("run_id", json!("1234567890")), ("run_attempt", json!("2"))]);
+    let envelope = forwarded_envelope(&token, VALID).await;
+    assert_eq!(
+        envelope["ci_run_url"],
+        "https://github.com/example/project/actions/runs/1234567890/attempts/2"
+    );
+    assert_eq!(envelope["auth_method"], "github_oidc");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn forwards_no_address_without_valid_run_claims() {
+    let attestation: Value = serde_json::from_str(VALID).unwrap();
+    let expected =
+        json!({"sender": REPOSITORY, "auth_method": "github_oidc", "attestation": attestation});
+    let cases = [
+        vec![],
+        vec![("run_id", json!("1"))],
+        vec![("run_attempt", json!("1"))],
+        vec![("run_id", json!("12a")), ("run_attempt", json!("1"))],
+        vec![("run_id", json!("1")), ("run_attempt", json!("0"))],
+        vec![("run_id", json!("1")), ("run_attempt", json!("1234567"))],
+        vec![
+            ("run_id", json!("1".repeat(21))),
+            ("run_attempt", json!("1")),
+        ],
+        vec![("run_id", json!("../1")), ("run_attempt", json!("1"))],
+        vec![("run_id", json!(1)), ("run_attempt", json!(1))],
+        vec![("run_id", json!(null)), ("run_attempt", json!("1"))],
+    ];
+    for extra in cases {
+        assert_eq!(
+            forwarded_envelope(&token_with(&extra), VALID).await,
+            expected,
+            "{extra:?}"
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn rejects_a_client_supplied_address_in_an_oidc_attestation() {
+    let token = token_with(&[("run_id", json!("1")), ("run_attempt", json!("1"))]);
+    let supplied = VALID.replacen('{', r#"{"ci_run_url":"https://evil.example/run","#, 1);
+    let ledger = LedgerStub::reply(201, RECEIPT);
+    let gateway = start_gateway(2, 4096, 1000, ledger.address).await;
+    let response = submit(&gateway, Some(&token), "", &supplied);
+    expect_status(&response, 400);
+    assert!(ledger.requests.try_recv().is_err());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

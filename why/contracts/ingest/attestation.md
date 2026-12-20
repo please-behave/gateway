@@ -34,7 +34,8 @@ The gateway processes the request in this order. Error responses have empty bodi
    `auth_method`: `github_oidc` for a verified GitHub OIDC token, `api_key` for
    an API key. Both are derived from the authentication, never from the
    document: a client-supplied `auth_method` is a schema violation and returns
-   `400 Bad Request`. The conversion preserves all other attestation fields and
+   `400 Bad Request`. For GitHub OIDC the envelope also carries `ci_run_url`
+   (see [Address of the CI run](#address-of-the-ci-run)). The conversion preserves all other attestation fields and
    values.
 
 | Status | Meaning |
@@ -48,6 +49,18 @@ The configured request deadline covers both inbound processing and the ledger
 exchange. Establishing a ledger connection is also capped at five seconds.
 For a `502`, the gateway logs the failure without the submitted document or
 the ledger response body.
+
+## Address of the CI run
+
+For a verified GitHub OIDC token whose `run_id` and `run_attempt` claims are
+both strings of decimal digits without a leading zero (at most 20 and 6 digits),
+the gateway adds `ci_run_url` to the envelope:
+`https://<sender>/actions/runs/<run_id>/attempts/<run_attempt>`, where the
+sender is the verified repository. A token without the claims, or with a claim
+that fails this check, authenticates as before and the field is left out; the
+request never fails because of it. An API key never produces the field. A
+client-supplied `ci_run_url` is a schema violation and returns `400 Bad Request`.
+The address belongs to the envelope only and is never read from the document.
 
 ## Commit and agent
 

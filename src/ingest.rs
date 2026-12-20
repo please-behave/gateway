@@ -205,6 +205,7 @@ struct Admitted {
     sender: Arc<str>,
     github_oidc: bool,
     branch_ref: Option<Arc<str>>,
+    ci_run_url: Option<Arc<str>>,
     deadline: Deadline,
 }
 
@@ -429,7 +430,8 @@ async fn admit(
     let Some(credential) = bearer_key(request.headers()) else {
         return unauthorized();
     };
-    let (sender, github_oidc, branch_ref, allowance) = if let Some(oidc) = &state.github_oidc
+    let (sender, github_oidc, branch_ref, ci_run_url, allowance) = if let Some(oidc) =
+        &state.github_oidc
         && github_oidc::is_compact_token(credential)
     {
         let verified = match oidc.authenticate(credential, deadline).await {
@@ -444,7 +446,13 @@ async fn admit(
         }
         let sender = Arc::from(verified.sender);
         let allowance = lock(&state.repository_windows).admit(&sender, state.requests_per_minute);
-        (sender, true, verified.branch_ref, allowance)
+        (
+            sender,
+            true,
+            verified.branch_ref,
+            verified.ci_run_url,
+            allowance,
+        )
     } else {
         let Some(active) = state.authenticate(credential) else {
             return unauthorized();
@@ -454,7 +462,13 @@ async fn admit(
         let allowance = window
             .get_or_insert_with(|| RateWindow::new(now))
             .admit(state.requests_per_minute, now);
-        (Arc::clone(&active.key.sender.0), false, None, allowance)
+        (
+            Arc::clone(&active.key.sender.0),
+            false,
+            None,
+            None,
+            allowance,
+        )
     };
     if let Err(seconds) = allowance {
         return ([(RETRY_AFTER, seconds.to_string())], Reason::RateLimited).into_response();
@@ -467,6 +481,7 @@ async fn admit(
         sender,
         github_oidc,
         branch_ref,
+        ci_run_url,
         deadline,
     });
     let response = next.run(request).await;
@@ -543,11 +558,14 @@ async fn attest(
         return Reason::RequestTimeout.into_response();
     }
 
-    let envelope = std::collections::BTreeMap::from([
+    let mut envelope = std::collections::BTreeMap::from([
         ("sender", admitted.sender.to_string().into()),
         ("auth_method", admitted.auth_method().into()),
         ("attestation", attestation),
     ]);
+    if let Some(ci_run_url) = &admitted.ci_run_url {
+        envelope.insert("ci_run_url", ci_run_url.as_ref().into());
+    }
     let request = state.ledger.request(&AttestationReceipt).json(&envelope);
     Ledger::deliver(request, admitted.deadline, &request_id, AttestationReceipt).await
 }

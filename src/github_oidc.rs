@@ -139,11 +139,16 @@ struct Claims {
     aud: String,
     #[serde(default, rename = "ref")]
     branch_ref: serde_json::Value,
+    #[serde(default)]
+    run_id: serde_json::Value,
+    #[serde(default)]
+    run_attempt: serde_json::Value,
 }
 
 pub(crate) struct VerifiedRepository {
     pub(crate) sender: String,
     pub(crate) branch_ref: Option<Arc<str>>,
+    pub(crate) ci_run_url: Option<Arc<str>>,
 }
 
 impl GitHubOidc {
@@ -201,7 +206,12 @@ impl GitHubOidc {
             .as_str()
             .filter(|reference| valid_branch_ref(reference))
             .map(Arc::from);
-        Ok(VerifiedRepository { sender, branch_ref })
+        let ci_run_url = ci_run_url(&sender, &claims.run_id, &claims.run_attempt).map(Arc::from);
+        Ok(VerifiedRepository {
+            sender,
+            branch_ref,
+            ci_run_url,
+        })
     }
 
     async fn signing_key(&self, kid: &str) -> Result<Arc<DecodingKey>, AuthenticationError> {
@@ -273,6 +283,26 @@ impl GitHubOidc {
         }
         (!keys.is_empty()).then_some(keys)
     }
+}
+
+fn ci_run_url(
+    sender: &str,
+    run_id: &serde_json::Value,
+    run_attempt: &serde_json::Value,
+) -> Option<String> {
+    let run_id = counter(run_id, 20)?;
+    let run_attempt = counter(run_attempt, 6)?;
+    Some(format!(
+        "https://{sender}/actions/runs/{run_id}/attempts/{run_attempt}"
+    ))
+}
+
+fn counter(claim: &serde_json::Value, max_digits: usize) -> Option<&str> {
+    claim.as_str().filter(|digits| {
+        digits.len() <= max_digits
+            && !digits.starts_with('0')
+            && digits.bytes().all(|byte| byte.is_ascii_digit())
+    })
 }
 
 fn valid_branch_ref(reference: &str) -> bool {

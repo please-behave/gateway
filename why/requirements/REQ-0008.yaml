@@ -6,7 +6,10 @@ description: >-
   attestation to the canonical ledger format and send one JSON envelope with
   the authenticated sender and the authentication method (github_oidc or
   api_key) to POST /v1/attestations at the configured ledger. The method comes
-  from the authentication, never from the document.
+  from the authentication, never from the document. For a verified GitHub OIDC
+  token with valid run_id and run_attempt claims the envelope also carries
+  ci_run_url, the address of that run attempt; otherwise the field is omitted
+  without failing the request, and an API key never produces it.
   The conversion must lowercase the repository for either authentication
   method and preserve the other attestation fields and values, including the
   commit, agent, run identifier, rule metadata, result durations and bound Rule Sets when supplied.

@@ -1115,6 +1115,7 @@ fn rejects_invalid_attestation_shapes_and_bounds() {
     for invalid in [
         VALID.replacen('{', r#"{"sender":"build","#, 1),
         VALID.replacen('{', r#"{"auth_method":"github_oidc","#, 1),
+        VALID.replacen('{', r#"{"ci_run_url":"https://example.com/run","#, 1),
         VALID.replace(r#""id":"test""#, r#""id":"test","details":"extra""#),
         VALID.replace(r#""schema_version":1,"#, ""),
         VALID.replace(r#""schema_version":1"#, r#""schema_version":"1""#),
