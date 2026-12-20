@@ -30,8 +30,12 @@ The gateway processes the request in this order. Error responses have empty bodi
    array to contain at least one point and every point to be `pre-commit`,
    `commit-msg` or `pre-push`. The repository is self-asserted for an API key.
    Either permission failure returns `403 Forbidden`.
-5. Submit the canonical ledger envelope once with the authenticated sender.
-   The conversion preserves all other attestation fields and values.
+5. Submit the canonical ledger envelope once with the authenticated sender and
+   `auth_method`: `github_oidc` for a verified GitHub OIDC token, `api_key` for
+   an API key. Both are derived from the authentication, never from the
+   document: a client-supplied `auth_method` is a schema violation and returns
+   `400 Bad Request`. The conversion preserves all other attestation fields and
+   values.
 
 | Status | Meaning |
 | --- | --- |

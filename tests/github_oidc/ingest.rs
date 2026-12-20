@@ -415,7 +415,7 @@ async fn forwards_the_optional_context_of_an_oidc_attestation_unchanged() {
     let (_, body) = ledger.requests.try_recv().unwrap();
     assert_eq!(
         serde_json::from_slice::<Value>(&body).unwrap(),
-        json!({"sender": REPOSITORY, "attestation": attestation})
+        json!({"sender": REPOSITORY, "auth_method": "github_oidc", "attestation": attestation})
     );
 }
 

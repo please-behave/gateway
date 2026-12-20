@@ -102,7 +102,9 @@ fn forwards_one_canonical_envelope_with_only_the_authenticated_sender() {
             .iter()
             .any(|header| header == "content-type: application/json")
     );
-    let expected = format!(r#"{{"const":{{"sender":"build","attestation":{VALID}}}}}"#);
+    let expected = format!(
+        r#"{{"const":{{"sender":"build","auth_method":"api_key","attestation":{VALID}}}}}"#
+    );
     let Json(expected) = Json::from_bytes(expected.as_bytes()).unwrap();
     let Json(body) = Json::from_bytes(&body).unwrap();
     assert!(
@@ -154,7 +156,7 @@ fn forwards_attestations_with_optional_commit_and_agent() {
         let (_, body) = ledger.requests.try_recv().unwrap();
         assert_eq!(
             serde_json::from_slice::<Value>(&body).unwrap(),
-            json!({"sender": "Build", "attestation": attestation})
+            json!({"sender": "Build", "auth_method": "api_key", "attestation": attestation})
         );
     }
     assert!(ledger.requests.try_recv().is_err());
@@ -185,7 +187,7 @@ fn validates_and_preserves_optional_run_ids_on_attestations() {
     let (_, body) = ledger.requests.try_recv().unwrap();
     assert_eq!(
         serde_json::from_slice::<Value>(&body).unwrap(),
-        json!({"sender": "Build", "attestation": attestation})
+        json!({"sender": "Build", "auth_method": "api_key", "attestation": attestation})
     );
 }
 
@@ -220,7 +222,7 @@ fn validates_and_preserves_optional_result_durations() {
         let (_, body) = ledger.requests.try_recv().unwrap();
         assert_eq!(
             serde_json::from_slice::<Value>(&body).unwrap(),
-            json!({"sender": "Build", "attestation": attestation})
+            json!({"sender": "Build", "auth_method": "api_key", "attestation": attestation})
         );
     }
 }
@@ -253,7 +255,7 @@ fn validates_and_preserves_optional_contexts_at_any_execution_point() {
         let (_, body) = ledger.requests.try_recv().unwrap();
         assert_eq!(
             serde_json::from_slice::<Value>(&body).unwrap(),
-            json!({"sender": "Build", "attestation": attestation})
+            json!({"sender": "Build", "auth_method": "api_key", "attestation": attestation})
         );
     }
 }
@@ -711,7 +713,9 @@ fn forwards_rule_identity_and_versioned_metadata_unchanged() {
         expect_status(&submit(&gateway, Some(FIRST_KEY), "", &attestation), 201);
 
         let (_, body) = ledger.requests.try_recv().unwrap();
-        let expected = format!(r#"{{"const":{{"sender":"build","attestation":{attestation}}}}}"#);
+        let expected = format!(
+            r#"{{"const":{{"sender":"build","auth_method":"api_key","attestation":{attestation}}}}}"#
+        );
         let Json(expected) = Json::from_bytes(expected.as_bytes()).unwrap();
         let Json(body) = Json::from_bytes(&body).unwrap();
         assert!(
@@ -807,7 +811,7 @@ fn forwards_bound_rule_sets_unchanged_when_present() {
         let (_, body) = ledger.requests.try_recv().unwrap();
         assert_eq!(
             serde_json::from_slice::<Value>(&body).unwrap(),
-            json!({"sender": "build", "attestation": payload}),
+            json!({"sender": "build", "auth_method": "api_key", "attestation": payload}),
         );
     }
     assert!(ledger.requests.try_recv().is_err());
@@ -1110,6 +1114,7 @@ fn rejects_invalid_attestation_shapes_and_bounds() {
     let too_many_results = vec![r#"{"id":"test","kind":"check","status":"PASS"}"#; 1025].join(",");
     for invalid in [
         VALID.replacen('{', r#"{"sender":"build","#, 1),
+        VALID.replacen('{', r#"{"auth_method":"github_oidc","#, 1),
         VALID.replace(r#""id":"test""#, r#""id":"test","details":"extra""#),
         VALID.replace(r#""schema_version":1,"#, ""),
         VALID.replace(r#""schema_version":1"#, r#""schema_version":"1""#),

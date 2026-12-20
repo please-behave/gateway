@@ -216,6 +216,14 @@ enum Admission {
 }
 
 impl Admitted {
+    fn auth_method(&self) -> &'static str {
+        if self.github_oidc {
+            "github_oidc"
+        } else {
+            "api_key"
+        }
+    }
+
     fn required_repository(&self) -> Option<&str> {
         self.github_oidc.then_some(&self.sender)
     }
@@ -537,6 +545,7 @@ async fn attest(
 
     let envelope = std::collections::BTreeMap::from([
         ("sender", admitted.sender.to_string().into()),
+        ("auth_method", admitted.auth_method().into()),
         ("attestation", attestation),
     ]);
     let request = state.ledger.request(&AttestationReceipt).json(&envelope);
@@ -667,7 +676,7 @@ async fn record_fact(
 
     fact["sender"] = admitted.sender.as_ref().into();
     if matches!(receipt, FactReceipt::Release | FactReceipt::Deployment) {
-        fact["auth_method"] = "github_oidc".into();
+        fact["auth_method"] = admitted.auth_method().into();
     }
     let request = state.ledger.request(&receipt).json(&fact);
     Ledger::deliver(request, admitted.deadline, &request_id, receipt).await
