@@ -26,4 +26,4 @@ A requirement may also cite a decision of another repository by qualifying its I
 
 Decisions stay authoritative unless a newer decision supersedes them. Requirements stay authoritative unless marked `obsolete: true`.
 
-The `why` ruleset of the repository catalog fails when an artifact violates its schema, an ID is duplicated, a local reference does not resolve or a qualified reference uses an undeclared alias. Artifacts that contradict each other are resolved explicitly, never silently.
+The `why` ruleset of [why-rules](https://github.com/why-first/why-rules) fails when an artifact violates its schema, an ID is duplicated, a local reference does not resolve or a qualified reference uses an undeclared alias. Artifacts that contradict each other are resolved explicitly, never silently.
