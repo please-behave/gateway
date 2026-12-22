@@ -55,7 +55,7 @@ fn register(gateway: &IngestServer, token: &str, body: &Value) -> String {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn forwards_the_verified_branch_and_relays_policy_outcomes_in_order() {
-    let receipt = receipt(&["created", "unchanged", "conflict"]);
+    let receipt = receipt(&["created", "unchanged", "created"]);
     let ledger = LedgerStub::reply(200, &receipt.to_string());
     let gateway = start_gateway(1, 8192, 1000, ledger.address).await;
     let token = branch_token(Some(json!(BRANCH)));
@@ -244,6 +244,7 @@ async fn rejects_invalid_policy_documents_and_duplicate_keys() {
     let token = branch_token(Some(json!(BRANCH)));
     for (pointer, value) in [
         ("/version", json!("1.3")),
+        ("/document/version", json!("1.2.1")),
         ("/document/format", json!(1)),
         ("/document/assignments/0/classes/0", json!("undeclared")),
         (
@@ -335,7 +336,11 @@ async fn rejects_a_policy_receipt_with_the_wrong_count_or_digest() {
     let token = branch_token(Some(json!(BRANCH)));
     let mut invalid_digest = receipt(&["created"]);
     invalid_digest["outcomes"][0]["digest"] = json!("v2:sha256:invalid");
-    for invalid in [receipt(&["created", "unchanged"]), invalid_digest] {
+    for invalid in [
+        receipt(&["created", "unchanged"]),
+        receipt(&["conflict"]),
+        invalid_digest,
+    ] {
         let ledger = LedgerStub::reply(200, &invalid.to_string());
         let gateway = start_gateway(1, 4096, 1000, ledger.address).await;
         expect_reason(
@@ -344,4 +349,61 @@ async fn rejects_a_policy_receipt_with_the_wrong_count_or_digest() {
             "ledger_unexpected_response",
         );
     }
+}
+
+// The "empty without a version" vector of ledger:CON-0033.
+const UNVERSIONED_DOCUMENT: &str =
+    r#"{"kind":"please-behave/policy","format":2,"classes":{},"assignments":[]}"#;
+const UNVERSIONED_DIGEST: &str =
+    "v2:sha256:fb8b50fe7ba17bd4436c8184c26af3c232c94ce033eaab91c9c8229e985ded1f";
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn accepts_a_policy_without_a_version_and_relays_its_digest() {
+    let receipt = json!({"outcomes": [{"outcome": "created", "digest": UNVERSIONED_DIGEST}]});
+    let ledger = LedgerStub::reply(200, &receipt.to_string());
+    let gateway = start_gateway(1, 8192, 1000, ledger.address).await;
+    let token = branch_token(Some(json!(BRANCH)));
+    let mut request = batch();
+    request["policies"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("version");
+    request["policies"][0]["document"] = serde_json::from_str(UNVERSIONED_DOCUMENT).unwrap();
+
+    let response = register(&gateway, &token, &request);
+    expect_status(&response, 200);
+    let response_body = response.split_once("\r\n\r\n").unwrap().1;
+    assert_eq!(
+        serde_json::from_str::<Value>(response_body).unwrap(),
+        receipt
+    );
+    let (_, body) = ledger
+        .requests
+        .recv_timeout(Duration::from_secs(1))
+        .unwrap();
+    request["sender"] = json!(REPOSITORY);
+    request["ref"] = json!(BRANCH);
+    assert_eq!(serde_json::from_slice::<Value>(&body).unwrap(), request);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn rejects_a_version_carried_by_only_the_entry_or_the_document() {
+    let ledger = LedgerStub::reply(200, "{}");
+    let gateway = start_gateway(2, 4096, 1000, ledger.address).await;
+    let token = branch_token(Some(json!(BRANCH)));
+    for pointer in ["", "/document"] {
+        let mut invalid = batch();
+        invalid["policies"][0]
+            .pointer_mut(pointer)
+            .unwrap()
+            .as_object_mut()
+            .unwrap()
+            .remove("version");
+        expect_reason(
+            &register(&gateway, &token, &invalid),
+            400,
+            "invalid_document",
+        );
+    }
+    assert!(ledger.requests.try_recv().is_err());
 }

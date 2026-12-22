@@ -21,8 +21,7 @@
           "outcome": {
             "enum": [
               "created",
-              "unchanged",
-              "conflict"
+              "unchanged"
             ]
           },
           "digest": {

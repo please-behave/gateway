@@ -117,7 +117,7 @@ fn valid_policy(policy: &Value, limits: &PolicyLimits) -> Option<()> {
     let document = &policy["document"];
     let classes = document["classes"].as_object()?;
     let assignments = document["assignments"].as_array()?;
-    if version_parts(policy["version"].as_str()?) != version_parts(document["version"].as_str()?)
+    if declared_version(policy) != declared_version(document)
         || classes.len() > limits.classes
         || assignments.len() > limits.assignments
         || classes.values().any(|class| {
@@ -180,6 +180,10 @@ fn valid_stages(stages: &[Value]) -> bool {
             && compare_versions(&pair[0]["minimum_version"], &pair[1]["minimum_version"])
                 .is_some_and(|order| order != Ordering::Greater)
     })
+}
+
+fn declared_version(value: &Value) -> Option<[&str; 3]> {
+    value["version"].as_str().map(version_parts)
 }
 
 fn version_parts(version: &str) -> [&str; 3] {

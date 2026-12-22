@@ -5,11 +5,13 @@ description: >-
   The gateway must require a valid branch ref from the verified GitHub OIDC
   token and require every policy source to equal the authenticated repository.
   It must forward each valid batch once with that repository as sender and the
-  full branch ref, and relay one validated ledger outcome and digest per policy
-  in request order. It must neither persist nor retry the batch.
+  full branch ref, and relay one validated ledger outcome, `created` or
+  `unchanged`, and digest per policy in request order. It must neither persist
+  nor retry the batch.
 rationale: >-
-  The ledger can associate policy versions with the branch a binding follows,
+  The ledger can associate policy states with the branch a binding follows,
   and CI can compare the returned digests with its submitted policies.
 decisions:
   - why:DEC-0030
   - why:DEC-0044
+  - why:DEC-0053

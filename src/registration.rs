@@ -169,8 +169,12 @@ impl Receipt for RegistrationReceipt {
         let envelope = receipt.as_object().filter(|object| object.len() == 1)?;
         let outcomes = envelope.get("outcomes")?.as_array()?;
         let valid = match self {
-            Self::Rules(count) | Self::Policies(count) => {
-                outcomes.len() == count && outcomes.iter().all(valid_outcome)
+            Self::Rules(count) => outcomes.len() == count && outcomes.iter().all(valid_outcome),
+            Self::Policies(count) => {
+                outcomes.len() == count
+                    && outcomes
+                        .iter()
+                        .all(|outcome| valid_outcome(outcome) && outcome["outcome"] != "conflict")
             }
             Self::RuleSets(member_counts) => {
                 outcomes.len() == member_counts.len()

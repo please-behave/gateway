@@ -6,7 +6,6 @@
   "required": [
     "kind",
     "format",
-    "version",
     "classes",
     "assignments"
   ],

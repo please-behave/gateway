@@ -9,7 +9,7 @@ before the gateway reads the request. An API key returns 403 with
 
 The [request schema](policy-registration.schema.json) accepts only `policies`
 at the top level. Each entry supplies the repository `source`, directory
-`path` (`.` for the root), `commit`, `version` and the parsed
+`path` (`.` for the root), `commit`, optionally `version` and the parsed
 [policy document](policy-document.schema.json). The gateway checks the entire
 batch before forwarding it. It rejects duplicate JSON keys at any depth with
 `invalid_json` and malformed documents or exceeded collection bounds with
@@ -17,10 +17,11 @@ batch before forwarding it. It rejects duplicate JSON keys at any depth with
 repository, or the gateway returns 403 with `source_mismatch`.
 
 Validation follows the ledger's policy registration and document contracts
-(ledger:CON-0031, ledger:CON-0032). The entry and document versions must be
-numerically equal, so `A.B` equals `A.B.0`. Assignments must reference
-declared classes. Each assignment's stage dates must be real and unique, and
-its minimum versions must stay the same or increase when sorted by date.
+(ledger:CON-0031, ledger:CON-0032). The entry and document both carry a version
+that identifies the same numeric version, so `A.B` equals `A.B.0`, or neither
+does. The version has no effect on what applies (why:DEC-0053). Assignments must
+reference declared classes. Each assignment's stage dates must be real and
+unique, and its minimum versions must stay the same or increase when sorted by date.
 The optional `waivers` list follows the same contracts: each waiver names a
 repository and a Rule Set with normalized identities, a `reason` of 1 to 1,024
 characters and a real `expires` calendar date. A repository and Rule Set may
@@ -43,6 +44,7 @@ with `body_too_large`.
 The gateway forwards the batch once with `sender` set to the verified
 repository and `ref` set to the verified branch. It returns HTTP 200 with the
 validated [ledger receipt](policy-registration-receipt.schema.json), one
-outcome in request order. Each outcome is `created`, `unchanged` or
-`conflict` and includes the computed `v2:sha256:` digest of the submitted
-policy. The ledger evaluates which branch a binding follows.
+outcome in request order. Each outcome is `created` or `unchanged` and includes
+the computed `v2:sha256:` digest of the submitted policy. The digest covers a
+version only when the document has one. The ledger evaluates which branch a
+binding follows and which registered state applies (why:DEC-0053).
