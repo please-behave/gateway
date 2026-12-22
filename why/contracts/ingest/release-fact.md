@@ -5,7 +5,7 @@ to `POST /v1/facts/releases` with `Authorization: Bearer <credential>`.
 
 The repository uses the same platform-neutral Git identity as attestations.
 The version is an opaque string. The gateway preserves its whitespace and
-case and forwards the full Git object ID as supplied (why:DEC-0020).
+case and forwards the full Git object ID as supplied (why:DEC-0059).
 
 The gateway authenticates the credential, applies the shared public ingest
 allowance, requires GitHub OIDC and validates the request in that order.

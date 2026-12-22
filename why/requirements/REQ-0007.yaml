@@ -29,13 +29,13 @@ description: >-
 rationale: Clients need actionable outcomes and downstream components need bounded, structurally valid evidence with trusted attribution.
 decisions:
   - DEC-0001
-  - DEC-0007
+  - DEC-0008
   - why:DEC-0002
   - why:DEC-0010
   - why:DEC-0039
-  - why:DEC-0042
+  - why:DEC-0056
   - why:DEC-0018
-  - why:DEC-0048
+  - why:DEC-0067
   - why:DEC-0029
-  - why:DEC-0031
+  - why:DEC-0068
   - why:DEC-0034

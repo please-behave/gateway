@@ -20,10 +20,10 @@ description: >-
 rationale: Only bounded, attributable batches should reach the rule registry.
 decisions:
   - DEC-0001
-  - DEC-0007
+  - DEC-0008
   - why:DEC-0010
   - why:DEC-0039
   - why:DEC-0040
   - why:DEC-0014
   - why:DEC-0041
-  - why:DEC-0042
+  - why:DEC-0056

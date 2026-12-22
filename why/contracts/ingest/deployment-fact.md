@@ -7,7 +7,7 @@ Use the registered target name and the deployed software's normalized Git
 repository identity (why:DEC-0010). The subject may be any repository with
 either an opaque release version or a full Git object ID. The gateway
 preserves the supplied values. The authenticated sender owns the target
-(why:DEC-0022, why:DEC-0023).
+(why:DEC-0060, why:DEC-0061).
 
 The gateway authenticates the credential, applies the shared public ingest
 allowance, requires GitHub OIDC and validates the request in that order.

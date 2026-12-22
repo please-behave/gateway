@@ -23,7 +23,7 @@ names and descriptions as supplied. The public schema forbids a caller-supplied
 
 The gateway forwards the batch once to the ledger on the same path
 (ledger:CON-0020), adding the authenticated `sender` as the owner of each target.
-The sender is the verified, lowercased GitHub repository identity (why:DEC-0022).
+The sender is the verified, lowercased GitHub repository identity (why:DEC-0060).
 The gateway keeps no registration records.
 
 A valid ledger reply returns `200 OK` with an `outcomes` array containing one

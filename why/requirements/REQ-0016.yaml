@@ -11,4 +11,4 @@ rationale: >-
   delivery failures while the ledger owns registration state.
 decisions:
   - DEC-0002
-  - why:DEC-0022
+  - why:DEC-0060

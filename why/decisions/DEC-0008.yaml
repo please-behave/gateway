@@ -1,0 +1,22 @@
+id: DEC-0008
+name: Assign senders from API key labels or GitHub OIDC repositories
+context: >-
+  GitHub Actions can prove the repository in which a workflow runs, while
+  developer and agent environments hold an API key. A rule version
+  registration records durable provenance and must come from the repository
+  that owns the rule. What API keys may submit is defined by why:DEC-0062.
+decision: >-
+  Accept GitHub OIDC alongside hashed API keys and derive the sender from the
+  authentication. For GitHub OIDC, the verified repository claim supplies the
+  sender as github.com/<owner>/<name> in lowercase. A GitHub OIDC sender owns
+  its rule registrations and may publish attestations for its own repository.
+  Write access to an allowed repository is authority to register versions for
+  that source. For an API key, the sender is the configured key label, and the
+  key may submit only what why:DEC-0062 permits.
+rationale: >-
+  Binding the sender to the authenticated credential keeps attribution
+  independent of the submitted claims. A repository can publish directly from
+  its CI without a shared secret, and the gateway verifies the provenance before
+  forwarding to the ledger.
+supersedes:
+  - DEC-0007

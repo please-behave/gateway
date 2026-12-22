@@ -11,5 +11,5 @@ rationale: >-
   target registration and deployment history.
 decisions:
   - DEC-0002
-  - DEC-0005
-  - why:DEC-0023
+  - DEC-0008
+  - why:DEC-0061

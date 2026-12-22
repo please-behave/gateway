@@ -18,8 +18,8 @@ description: >-
 rationale: The ledger receives bounded evidence with attribution established by the gateway.
 decisions:
   - DEC-0002
-  - DEC-0007
+  - DEC-0008
   - DEC-0006
   - why:DEC-0029
-  - why:DEC-0031
-  - why:DEC-0048
+  - why:DEC-0068
+  - why:DEC-0067

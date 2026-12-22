@@ -12,6 +12,5 @@ rationale: >-
   The ledger can associate policy states with the branch a binding follows,
   and CI can compare the returned digests with its submitted policies.
 decisions:
-  - why:DEC-0030
-  - why:DEC-0044
-  - why:DEC-0053
+  - why:DEC-0062
+  - why:DEC-0065

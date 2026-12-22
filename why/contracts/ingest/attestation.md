@@ -71,7 +71,7 @@ characters without NUL. The gateway preserves supplied values and leaves
 omitted fields absent in the ledger envelope.
 
 An attestation may include a self-reported `run_id` for one Git-hook run
-(why:DEC-0031). The field accepts a UUID in hyphenated hexadecimal form and
+(why:DEC-0068). The field accepts a UUID in hyphenated hexadecimal form and
 the gateway forwards it unchanged when supplied. This optional field retains
 the existing API and document format versions.
 
@@ -97,7 +97,7 @@ each part is a non-negative decimal integer with no leading zeros
 (why:DEC-0039). The digest is a string of at most 128 characters. The gateway
 does not check its scheme: a `v1:sha256:` digest of an earlier CLI and a
 `v2:sha256:` digest are both accepted and forwarded unchanged
-(why:DEC-0042). All fields
+(why:DEC-0056). All fields
 must be non-empty and contain no NUL characters. Unknown fields are rejected.
 
 This optional extension retains the existing API and document format versions.
@@ -107,7 +107,7 @@ metadata unchanged in the canonical ledger envelope.
 ## Result duration
 
 Each result may include `duration_ms`, the self-reported duration of the rule
-in milliseconds (why:DEC-0048). It is an integer from 0 to 86,400,000; a
+in milliseconds (why:DEC-0067). It is an integer from 0 to 86,400,000; a
 negative value, a larger value, a float, a string or `null` is rejected with
 `400 Bad Request`. Absent means unknown. The gateway forwards a supplied
 value unchanged and leaves an omitted field absent. This optional field

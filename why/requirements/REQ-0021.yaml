@@ -11,4 +11,4 @@ rationale: >-
   The ledger needs the same repository and authenticated label as on the
   attestations to associate Git-hook runs with their commit.
 decisions:
-  - why:DEC-0031
+  - why:DEC-0068

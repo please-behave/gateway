@@ -8,4 +8,4 @@ description: >-
 rationale: >-
   These submissions require the verified repository identity of trusted CI.
 decisions:
-  - why:DEC-0030
+  - why:DEC-0062

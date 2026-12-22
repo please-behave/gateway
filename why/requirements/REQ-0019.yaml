@@ -9,4 +9,4 @@ rationale: >-
   A key distributed to agent environments can report local feedback without
   granting the authority of trusted CI.
 decisions:
-  - why:DEC-0030
+  - why:DEC-0062

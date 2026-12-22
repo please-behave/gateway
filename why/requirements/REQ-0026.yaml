@@ -14,4 +14,4 @@ rationale: >-
   The ledger needs the same repository and authenticated label as on the
   attestations to link the Git-hook runs of the commits a pre-push sends out.
 decisions:
-  - why:DEC-0047
+  - why:DEC-0068

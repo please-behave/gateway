@@ -5,7 +5,7 @@ to `POST /v1/commit-links` with `Authorization: Bearer <credential>`.
 The document contains a repository, a full Git object ID for the commit
 (40 or 64 hexadecimal characters), and 1 to 100 run IDs in the same UUID form
 as [attestations](attestation.md). A commit link associates earlier Git-hook
-runs with a commit (why:DEC-0031).
+runs with a commit (why:DEC-0068).
 
 Authentication, the shared rate limit, body size limits, and deadlines work as
 for [attestations](attestation.md). Error bodies are empty and each error carries a reason, see

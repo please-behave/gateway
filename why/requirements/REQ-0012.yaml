@@ -17,7 +17,7 @@ rationale: Senders need the registry's decision on each submitted rule or Rule S
 decisions:
   - DEC-0001
   - DEC-0002
-  - DEC-0007
+  - DEC-0008
   - why:DEC-0040
   - why:DEC-0041
-  - why:DEC-0042
+  - why:DEC-0056

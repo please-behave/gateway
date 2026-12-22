@@ -11,5 +11,5 @@ rationale: >-
   authenticated owner.
 decisions:
   - DEC-0001
-  - DEC-0007
-  - why:DEC-0022
+  - DEC-0008
+  - why:DEC-0060

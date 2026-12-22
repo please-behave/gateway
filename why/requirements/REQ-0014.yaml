@@ -13,4 +13,4 @@ rationale: >-
   and a way to distinguish a confirmed record from a delivery failure.
 decisions:
   - DEC-0002
-  - why:DEC-0020
+  - why:DEC-0059

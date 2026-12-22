@@ -2,7 +2,7 @@
 
 Send a JSON document matching [the push record schema](push.schema.json)
 to `POST /v1/pushes` with `Authorization: Bearer <credential>`.
-At `pre-push` the CLI sends one record per push (why:DEC-0047). It contains:
+At `pre-push` the CLI sends one record per push (why:DEC-0068). It contains:
 
 - `repository`;
 - an optional `run_id`, the ID of the pre-push run;

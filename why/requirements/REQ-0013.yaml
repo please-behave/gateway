@@ -24,10 +24,9 @@ rationale: >-
   its authority over its own source.
 decisions:
   - DEC-0002
-  - DEC-0007
+  - DEC-0008
   - why:DEC-0010
   - why:DEC-0040
-  - why:DEC-0013
   - why:DEC-0041
-  - why:DEC-0020
-  - why:DEC-0031
+  - why:DEC-0059
+  - why:DEC-0068
