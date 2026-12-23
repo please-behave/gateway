@@ -24,7 +24,7 @@ pub(super) mod fixtures;
 mod policy;
 #[path = "../support/request.rs"]
 mod raw;
-use fixtures::{LedgerStub, expect_status};
+use fixtures::{LedgerStub, STALLED_TIMEOUT_MS, expect_status};
 use raw::request;
 
 const VALID: &str = r#"{"schema_version":1,"repository":"github.com/example/project","commit":"0123456789abcdef0123456789abcdef01234567","execution_points":["pre-push"],"overall":"PASS","results":[{"id":"test","kind":"check","status":"WARN"}]}"#;
@@ -664,13 +664,7 @@ async fn forwards_the_complete_batch_and_returns_the_ordered_ledger_outcomes() {
     let first = json!({"outcomes": [outcome("created", "1"), outcome("conflict", "2")]});
     let repeated = json!({"outcomes": [outcome("unchanged", "1"), outcome("conflict", "2")]});
     let mut replies = [first.to_string(), repeated.to_string()].into_iter();
-    let ledger = LedgerStub::serve(
-        200,
-        String::new(),
-        move || replies.next().unwrap(),
-        Duration::ZERO,
-        Duration::ZERO,
-    );
+    let ledger = LedgerStub::serve(200, String::new(), move || replies.next().unwrap());
     let gateway = start_gateway(2, 4096, 1000, ledger.address).await;
 
     let mut batch = registration();
@@ -1049,19 +1043,13 @@ async fn maps_registration_ledger_failures_and_rejects_invalid_receipts() {
         503,
     );
 
-    let ledger = LedgerStub::start(
-        200,
-        String::new(),
-        valid_outcomes,
-        Duration::ZERO,
-        Duration::from_millis(400),
-    );
-    let gateway = start_gateway(1, 4096, 150, ledger.address).await;
+    let ledger = LedgerStub::stalling("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n");
+    let gateway = start_gateway(1, 4096, STALLED_TIMEOUT_MS.into(), ledger.address).await;
     expect_status(
         &post(&gateway, REGISTRATION_PATH, Some(&gateway.token), "", &body),
         504,
     );
-    assert!(ledger.requests.try_recv().is_ok());
+    assert!(ledger.received());
 }
 
 const RULE_SET_PATH: &str = "/v1/rule-set-registrations";

@@ -12,7 +12,7 @@ use std::{
     time::Duration,
 };
 
-use fixtures::{LedgerStub, expect_reason, expect_status, header, post};
+use fixtures::{LedgerStub, STALLED_TIMEOUT_MS, expect_reason, expect_status, header, post};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use support::http::{Gateway, request, start_gateway, unused_address};
@@ -119,15 +119,10 @@ fn reports_ledger_failures_with_a_warning_and_their_reason() {
     let gateway = start(1, 1024, 1000, ledger.address);
     expect_reason(&submit(&gateway, VALID), 503, "ledger_unreachable");
 
-    let ledger = LedgerStub::start(
-        201,
-        String::new(),
-        RECEIPT.into(),
-        Duration::from_millis(400),
-        Duration::ZERO,
-    );
-    let gateway = start(1, 1024, 150, ledger.address);
+    let ledger = LedgerStub::stalling("");
+    let gateway = start(1, 1024, STALLED_TIMEOUT_MS.into(), ledger.address);
     expect_reason(&submit(&gateway, VALID), 504, "ledger_timeout");
+    assert!(ledger.received());
     assert_completed(&gateway.stop(), 504, "WARN", Some("ledger_timeout"));
 }
 

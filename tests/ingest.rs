@@ -4,12 +4,9 @@
 mod fixtures;
 mod support;
 
-use fixtures::{LedgerStub, expect_reason, expect_status, post};
+use fixtures::{LedgerStub, STALLED_TIMEOUT_MS, expect_reason, expect_status, post};
 
-use std::{
-    net::{SocketAddr, TcpListener},
-    time::Duration,
-};
+use std::net::{SocketAddr, TcpListener};
 
 use axum::Json;
 use serde_json::{Value, json};
@@ -592,9 +589,14 @@ fn maps_each_ledger_outcome_of_a_push_record() {
         &post(unreachable.address, PUSHES, Some(FIRST_KEY), "", &record),
         503,
     );
-    let delay = Duration::from_millis(400);
-    let slow = LedgerStub::start(201, String::new(), String::new(), delay, Duration::ZERO);
-    let gateway = start_with_ledger(&entry("Build", FIRST_KEY), 1, 65536, 150, slow.address);
+    let slow = LedgerStub::stalling("");
+    let gateway = start_with_ledger(
+        &entry("Build", FIRST_KEY),
+        1,
+        65536,
+        STALLED_TIMEOUT_MS.into(),
+        slow.address,
+    );
     expect_status(
         &post(gateway.address, PUSHES, Some(FIRST_KEY), "", &record),
         504,
@@ -942,8 +944,6 @@ fn classifies_redirects_as_unexpected_without_following_them() {
         307,
         format!("Location: http://{}/v1/attestations\r\n", target.address),
         String::new(),
-        Duration::ZERO,
-        Duration::ZERO,
     );
     let gateway = start_with_ledger(&entry("build", FIRST_KEY), 1, 1024, 1000, ledger.address);
     expect_status(&submit(&gateway, Some(FIRST_KEY), "", VALID), 502);
@@ -953,18 +953,17 @@ fn classifies_redirects_as_unexpected_without_following_them() {
 
 #[test]
 fn times_out_while_waiting_for_ledger_headers_or_the_creation_receipt() {
-    let delay = Duration::from_millis(400);
-    for (before_headers, before_body) in [(delay, Duration::ZERO), (Duration::ZERO, delay)] {
-        let ledger = LedgerStub::start(
-            201,
-            String::new(),
-            RECEIPT.into(),
-            before_headers,
-            before_body,
+    for answer_start in ["", "HTTP/1.1 201 Created\r\nContent-Length: 45\r\n\r\n"] {
+        let ledger = LedgerStub::stalling(answer_start);
+        let gateway = start_with_ledger(
+            &entry("build", FIRST_KEY),
+            1,
+            1024,
+            STALLED_TIMEOUT_MS.into(),
+            ledger.address,
         );
-        let gateway = start_with_ledger(&entry("build", FIRST_KEY), 1, 1024, 150, ledger.address);
         expect_status(&submit(&gateway, Some(FIRST_KEY), "", VALID), 504);
-        assert!(ledger.requests.try_recv().is_ok());
+        assert!(ledger.received());
     }
 }
 
@@ -972,7 +971,13 @@ fn times_out_while_waiting_for_ledger_headers_or_the_creation_receipt() {
 fn rejected_and_incomplete_requests_never_reach_the_ledger() {
     let ledger = LedgerStub::reply(201, RECEIPT);
     let limit = VALID.len() + 32;
-    let gateway = start_with_ledger(&entry("build", FIRST_KEY), 3, limit, 150, ledger.address);
+    let gateway = start_with_ledger(
+        &entry("build", FIRST_KEY),
+        3,
+        limit,
+        STALLED_TIMEOUT_MS.into(),
+        ledger.address,
+    );
     expect_status(&submit(&gateway, None, "", VALID), 401);
     expect_status(
         &submit(&gateway, Some(FIRST_KEY), "", &"x".repeat(limit + 1)),

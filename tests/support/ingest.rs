@@ -8,6 +8,10 @@ use std::{
 
 use super::request;
 
+/// The request timeout of a gateway whose stand-in ledger never completes its answer. It also
+/// covers admitting the request and reaching the ledger, so it leaves a busy machine room.
+pub(crate) const STALLED_TIMEOUT_MS: u16 = 2000;
+
 pub(crate) struct LedgerStub {
     pub(crate) address: SocketAddr,
     pub(crate) requests: Receiver<(Vec<String>, Vec<u8>)>,
@@ -15,29 +19,44 @@ pub(crate) struct LedgerStub {
 }
 
 impl LedgerStub {
-    pub(crate) fn start(
-        status: u16,
-        headers: String,
-        body: String,
-        before_headers: Duration,
-        before_body: Duration,
-    ) -> Self {
-        Self::serve(
-            status,
-            headers,
-            move || body.clone(),
-            before_headers,
-            before_body,
-        )
+    pub(crate) fn start(status: u16, headers: String, body: String) -> Self {
+        Self::serve(status, headers, move || body.clone())
     }
 
     pub(crate) fn serve(
         status: u16,
         headers: String,
         mut response_body: impl FnMut() -> String + Send + 'static,
-        before_headers: Duration,
-        before_body: Duration,
     ) -> Self {
+        Self::listen(move |stream| {
+            let body = response_body();
+            let response_headers = format!(
+                "HTTP/1.1 {status} Response\r\nContent-Length: {}\r\nContent-Type: application/json\r\nConnection: close\r\n{headers}\r\n",
+                body.len()
+            );
+            if stream.write_all(response_headers.as_bytes()).is_ok() {
+                let _ = stream.write_all(body.as_bytes());
+            }
+        })
+    }
+
+    /// Sends only the given start of an answer and then waits until the gateway gives up.
+    pub(crate) fn stalling(answer_start: &'static str) -> Self {
+        Self::listen(move |stream| {
+            if stream.write_all(answer_start.as_bytes()).is_ok() {
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(30)))
+                    .unwrap();
+                let _ = stream.read(&mut [0]);
+            }
+        })
+    }
+
+    pub(crate) fn received(&self) -> bool {
+        self.requests.recv_timeout(Duration::from_secs(10)).is_ok()
+    }
+
+    fn listen(mut respond: impl FnMut(&mut TcpStream) + Send + 'static) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind stand-in ledger");
         let address = listener.local_addr().unwrap();
         let (sender, requests) = mpsc::channel();
@@ -70,16 +89,7 @@ impl LedgerStub {
                     .read_exact(&mut request_body)
                     .expect("read ledger envelope");
                 sender.send((headers_received, request_body)).unwrap();
-                thread::sleep(before_headers);
-                let body = response_body();
-                let response_headers = format!(
-                    "HTTP/1.1 {status} Response\r\nContent-Length: {}\r\nContent-Type: application/json\r\nConnection: close\r\n{headers}\r\n",
-                    body.len()
-                );
-                if stream.write_all(response_headers.as_bytes()).is_ok() {
-                    thread::sleep(before_body);
-                    let _ = stream.write_all(body.as_bytes());
-                }
+                respond(&mut stream);
             }
         });
         Self {
@@ -90,13 +100,7 @@ impl LedgerStub {
     }
 
     pub(crate) fn reply(status: u16, body: &str) -> Self {
-        Self::start(
-            status,
-            String::new(),
-            body.into(),
-            Duration::ZERO,
-            Duration::ZERO,
-        )
+        Self::start(status, String::new(), body.into())
     }
 }
 
