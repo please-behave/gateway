@@ -19,6 +19,8 @@ use super::*;
 use crate::{Config, IngestConfig, gateway_routes, ledger::Ledger};
 
 mod ingest;
+#[path = "../support/unreachable.rs"]
+mod unreachable;
 
 const AUDIENCE: &str = "gateway fixture audience";
 const API_KEY: &str = "offline-fixture-api-key";
@@ -597,9 +599,7 @@ async fn rejects_repository_mismatches_before_forwarding_any_ingest_request() {
 #[tokio::test]
 async fn unavailable_signing_keys_leave_readiness_and_api_key_ingest_operational() {
     let fixture = SigningFixture::first();
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("http://{}/jwks", listener.local_addr().unwrap());
-    drop(listener);
+    let url = format!("http://{}/jwks", unreachable::UNREACHABLE);
     let (ledger, requests) = ledger_endpoint().await;
     let oidc = verifier("example/*", url);
     let gateway = gateway(oidc, &ledger.url, 2, Duration::from_secs(2)).await;

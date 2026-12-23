@@ -6,12 +6,12 @@ mod support;
 
 use fixtures::{LedgerStub, STALLED_TIMEOUT_MS, expect_reason, expect_status, post};
 
-use std::net::{SocketAddr, TcpListener};
+use std::net::SocketAddr;
 
 use axum::Json;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use support::http::{Gateway, request, start_gateway, unused_address};
+use support::http::{Gateway, UNREACHABLE, request, start_gateway};
 
 const FIRST_KEY: &str = "fixture-ingest-key-first";
 const SECOND_KEY: &str = "fixture-ingest-key-second";
@@ -32,7 +32,7 @@ fn entry(sender: &str, key: &str) -> String {
 }
 
 fn start_ingest(keys: &str, allowance: usize, body_limit: usize) -> Gateway {
-    start_with_ledger(keys, allowance, body_limit, 1000, unused_address())
+    start_with_ledger(keys, allowance, body_limit, 1000, UNREACHABLE)
 }
 
 fn start_with_ledger(
@@ -583,8 +583,7 @@ fn maps_each_ledger_outcome_of_a_push_record() {
         assert!(ledger.requests.try_recv().is_ok());
         assert!(ledger.requests.try_recv().is_err());
     }
-    let unreachable =
-        start_with_ledger(&entry("Build", FIRST_KEY), 1, 65536, 1000, unused_address());
+    let unreachable = start_with_ledger(&entry("Build", FIRST_KEY), 1, 65536, 1000, UNREACHABLE);
     expect_status(
         &post(unreachable.address, PUSHES, Some(FIRST_KEY), "", &record),
         503,
@@ -925,15 +924,7 @@ fn maps_ledger_failure_statuses_and_logs_unexpected_responses_without_documents(
         assert!(ledger.requests.try_recv().is_err());
     }
 
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let gateway = start_with_ledger(
-        &entry("build", FIRST_KEY),
-        1,
-        1024,
-        1000,
-        listener.local_addr().unwrap(),
-    );
-    drop(listener);
+    let gateway = start_with_ledger(&entry("build", FIRST_KEY), 1, 1024, 1000, UNREACHABLE);
     expect_status(&submit(&gateway, Some(FIRST_KEY), "", VALID), 503);
 }
 

@@ -2,6 +2,8 @@
 
 #[path = "support/ingest.rs"]
 mod fixtures;
+#[path = "support/free_port.rs"]
+mod free_port;
 mod support;
 
 use std::{
@@ -13,9 +15,10 @@ use std::{
 };
 
 use fixtures::{LedgerStub, STALLED_TIMEOUT_MS, expect_reason, expect_status, header, post};
+use free_port::unused_address;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use support::http::{Gateway, request, start_gateway, unused_address};
+use support::http::{Gateway, UNREACHABLE, request, start_gateway};
 
 const KEY: &str = "fixture-reason-key";
 const VALID: &str = r#"{"schema_version":1,"repository":"github.com/example/project","commit":"0123456789abcdef0123456789abcdef01234567","execution_points":["pre-push"],"overall":"PASS","results":[{"id":"test","kind":"check","status":"WARN"}]}"#;
@@ -111,7 +114,7 @@ fn reports_ledger_failures_with_a_warning_and_their_reason() {
         Some("ledger_unexpected_response"),
     );
 
-    let gateway = start(1, 1024, 1000, unused_address());
+    let gateway = start(1, 1024, 1000, UNREACHABLE);
     expect_reason(&submit(&gateway, VALID), 503, "ledger_unreachable");
     assert_completed(&gateway.stop(), 503, "WARN", Some("ledger_unreachable"));
 

@@ -1,6 +1,9 @@
 //! @verifies REQ-0001, REQ-0002, REQ-0003, REQ-0004, REQ-0022, REQ-0023, REQ-0027
 
+#[path = "support/free_port.rs"]
+mod free_port;
 mod support;
+use free_port::unused_address;
 
 use std::{
     io::{BufRead, BufReader, Write},
@@ -12,7 +15,7 @@ use std::{
 
 use axum::{Router, routing::get};
 use gateway::{Config, IngestConfig, app, with_limits};
-use support::http::{request, start_gateway, unused_address};
+use support::http::{UNREACHABLE, request, start_gateway};
 
 #[test]
 fn rejects_invalid_configuration() {
@@ -253,7 +256,7 @@ fn succeeds_on_a_ready_instance() {
 #[test]
 fn fails_without_a_listener() {
     assert_not_ready(
-        &healthcheck(&unused_address().to_string()),
+        &healthcheck(&UNREACHABLE.to_string()),
         "readiness request failed",
     );
 }

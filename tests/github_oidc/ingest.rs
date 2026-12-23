@@ -12,7 +12,7 @@ use axum::{
 use serde_json::{Value, json};
 use std::{
     io::{self, Write},
-    net::{SocketAddr, TcpListener},
+    net::SocketAddr,
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -24,6 +24,7 @@ pub(super) mod fixtures;
 mod policy;
 #[path = "../support/request.rs"]
 mod raw;
+use super::unreachable::UNREACHABLE;
 use fixtures::{LedgerStub, STALLED_TIMEOUT_MS, expect_status};
 use raw::request;
 
@@ -38,13 +39,6 @@ const TARGETS: &str = r#"{"targets":[{"name":"Live.eu","description":" Déploiem
 const TARGETS_RECEIPT: &str = r#"{"outcomes":[{"name":"Live.eu","outcome":"created"},{"name":"staging_1","outcome":"unchanged"},{"name":"Live.eu","outcome":"unchanged"}]}"#;
 const RELEASE_COMMIT: &str = "0123456789ABCDEF0123456789ABCDEF01234567";
 const RELEASE: &str = r#"{"repository":"github.com/example/project","version":"  Release 1  ","commit":"0123456789ABCDEF0123456789ABCDEF01234567"}"#;
-
-fn unused_address() -> SocketAddr {
-    TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-}
 
 #[derive(Clone, Default)]
 struct CapturedLogs(Arc<Mutex<Vec<u8>>>);
@@ -212,7 +206,7 @@ async fn rejects_unauthenticated_invalid_and_oversized_target_registrations_befo
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn reports_target_registration_delivery_failures() {
-    let unavailable = start_gateway(1, 1024, 1000, unused_address()).await;
+    let unavailable = start_gateway(1, 1024, 1000, UNREACHABLE).await;
     expect_status(
         &post(
             &unavailable,
@@ -595,7 +589,7 @@ async fn rejects_invalid_release_requests_and_shares_the_ingest_allowance() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn reports_release_delivery_failures_without_retrying() {
-    let offline = start_gateway(1, 1024, 1000, unused_address()).await;
+    let offline = start_gateway(1, 1024, 1000, UNREACHABLE).await;
     expect_status(
         &post(&offline, RELEASE_PATH, Some(&offline.token), "", RELEASE),
         503,
@@ -1037,7 +1031,7 @@ async fn maps_registration_ledger_failures_and_rejects_invalid_receipts() {
         assert!(ledger.requests.try_recv().is_err());
     }
 
-    let gateway = start_gateway(1, 4096, 1000, unused_address()).await;
+    let gateway = start_gateway(1, 4096, 1000, UNREACHABLE).await;
     expect_status(
         &post(&gateway, REGISTRATION_PATH, Some(&gateway.token), "", &body),
         503,

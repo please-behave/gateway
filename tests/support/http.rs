@@ -1,6 +1,6 @@
 use std::{
     io::{BufRead, BufReader, Read},
-    net::{SocketAddr, TcpListener},
+    net::SocketAddr,
     process::{Child, Command, Stdio},
     sync::mpsc,
     thread::{self, JoinHandle},
@@ -10,13 +10,9 @@ use std::{
 #[path = "request.rs"]
 mod raw;
 pub use raw::request;
-
-pub fn unused_address() -> SocketAddr {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("reserve a local port");
-    let address = listener.local_addr().expect("read reserved address");
-    drop(listener);
-    address
-}
+#[path = "unreachable.rs"]
+mod closed;
+pub use closed::UNREACHABLE;
 
 pub struct Gateway {
     pub child: Child,
