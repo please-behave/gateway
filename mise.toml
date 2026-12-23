@@ -14,7 +14,7 @@ includes = [
 ]
 
 [env]
-LEDGER_SCHEMA_VERSION = "3.1.0"
+LEDGER_SCHEMA_VERSION = "3.2.0"
 
 [tools]
 "github:please-behave/cli" = "4.6.1"
