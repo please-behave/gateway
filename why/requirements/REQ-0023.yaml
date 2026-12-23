@@ -12,4 +12,4 @@ rationale: >-
   Joining the logs of the gateway and the ledger follows one request through
   both components.
 decisions:
-  - why:DEC-0038
+  - why:DEC-0070

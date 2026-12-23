@@ -17,3 +17,4 @@ rationale: >-
   that mean the same in every component.
 decisions:
   - why:DEC-0038
+  - why:DEC-0070

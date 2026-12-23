@@ -138,7 +138,7 @@ carries a reason in the response header `X-Reason`, except `401 Unauthorized`,
 which has none so that credentials cannot be probed. The bodies stay empty.
 A reason is a stable identifier of a case: lowercase letters, digits and
 underscores, starting with a letter, at most 64 characters. A code is never
-renamed or reused (why:DEC-0038). Every response also carries `X-Request-Id`,
+renamed or reused (why:DEC-0070). Every response also carries `X-Request-Id`,
 the ID that the gateway generates for the request and writes to its log; a
 value supplied by the client is ignored.
 
