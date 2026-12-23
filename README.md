@@ -47,3 +47,15 @@ See the public ingest contracts for [attestations](why/contracts/ingest/attestat
 ## Health endpoints
 
 `GET /healthz` reports liveness and `GET /readyz` reports whether the service completed valid configuration. Both return `204 No Content`. Readiness uses local configuration only.
+
+The image contains no shell, so the binary checks itself: `gateway healthcheck` requests `/readyz` of the instance in the same container and exits with 0 on a success status and with 1 otherwise, with one line on standard error that says why. It waits at most two seconds and reads only `GATEWAY_BIND_ADDR`: it connects to the loopback address of that address family at its port, so the instance has to listen on loopback or on all interfaces. The image declares no `HEALTHCHECK`; the setup that runs the container decides whether and how often to call the command, for example in Compose:
+
+```yaml
+services:
+  gateway:
+    image: ghcr.io/please-behave/gateway:<version>
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/gateway", "healthcheck"]
+      interval: 10s
+      timeout: 5s
+```

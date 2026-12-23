@@ -23,12 +23,14 @@ use tracing::Instrument;
 use tracing_subscriber::EnvFilter;
 
 mod github_oidc;
+mod healthcheck;
 mod ingest;
 mod ledger;
 mod policy_registration;
 mod reason;
 mod registration;
 
+pub use healthcheck::healthcheck;
 pub use ingest::{IngestConfig, keygen};
 
 use reason::Reason;
@@ -48,10 +50,7 @@ pub struct Config {
 
 impl Config {
     pub fn from_env() -> Result<Self> {
-        let bind_addr = optional("GATEWAY_BIND_ADDR")?
-            .unwrap_or_else(|| DEFAULT_BIND_ADDR.to_owned())
-            .parse()
-            .context("GATEWAY_BIND_ADDR must be a socket address, for example 0.0.0.0:8080")?;
+        let bind_addr = bind_addr()?;
         let ledger_url = required("GATEWAY_LEDGER_URL")?;
         parse_ledger_url(&ledger_url)?;
         let max_body_bytes = positive("GATEWAY_MAX_BODY_BYTES", DEFAULT_MAX_BODY_BYTES)?;
@@ -66,6 +65,13 @@ impl Config {
             ingest: IngestConfig::from_env()?,
         })
     }
+}
+
+fn bind_addr() -> Result<SocketAddr> {
+    optional("GATEWAY_BIND_ADDR")?
+        .unwrap_or_else(|| DEFAULT_BIND_ADDR.to_owned())
+        .parse()
+        .context("GATEWAY_BIND_ADDR must be a socket address, for example 0.0.0.0:8080")
 }
 
 pub fn app(config: &Config) -> Result<Router> {

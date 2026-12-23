@@ -1,8 +1,14 @@
-//! @verifies REQ-0001, REQ-0002, REQ-0003, REQ-0004, REQ-0022, REQ-0023
+//! @verifies REQ-0001, REQ-0002, REQ-0003, REQ-0004, REQ-0022, REQ-0023, REQ-0027
 
 mod support;
 
-use std::{thread, time::Duration};
+use std::{
+    io::{BufRead, BufReader, Write},
+    net::TcpListener,
+    process::Output,
+    thread::{self, JoinHandle},
+    time::{Duration, Instant},
+};
 
 use axum::{Router, routing::get};
 use gateway::{Config, IngestConfig, app, with_limits};
@@ -193,4 +199,109 @@ fn application_can_be_constructed_from_valid_configuration() {
         ingest: IngestConfig::default(),
     };
     assert!(app(&config).is_ok());
+}
+
+fn healthcheck(bind_addr: &str) -> Output {
+    support::command(env!("CARGO_BIN_EXE_gateway"))
+        .arg("healthcheck")
+        .env("GATEWAY_BIND_ADDR", bind_addr)
+        // A proxy must not divert the loopback request.
+        .env("HTTP_PROXY", "http://proxy.test:3128")
+        .output()
+        .expect("run health check")
+}
+
+fn answer_once(listener: TcpListener, status: &'static str) -> JoinHandle<String> {
+    thread::spawn(move || {
+        let (mut stream, _) = listener.accept().expect("accept health check");
+        let mut lines = BufReader::new(&stream).lines();
+        let request_line = lines.next().expect("request line").expect("read request");
+        for line in lines {
+            if line.expect("read request headers").is_empty() {
+                break;
+            }
+        }
+        write!(
+            stream,
+            "HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        )
+        .expect("answer health check");
+        request_line
+    })
+}
+
+fn assert_ready(output: &Output) {
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{error}");
+    assert!(error.is_empty(), "{error}");
+}
+
+fn assert_not_ready(output: &Output, cause: &str) {
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{error}");
+    assert_eq!(error.lines().count(), 1, "{error}");
+    assert!(error.contains(cause), "{error}");
+}
+
+#[test]
+fn succeeds_on_a_ready_instance() {
+    let gateway = start_gateway(1024, 1000, |_| {});
+
+    assert_ready(&healthcheck(&gateway.address.to_string()));
+}
+
+#[test]
+fn fails_without_a_listener() {
+    assert_not_ready(
+        &healthcheck(&unused_address().to_string()),
+        "readiness request failed",
+    );
+}
+
+#[test]
+fn fails_on_a_failure_status() {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind stub");
+    let address = listener.local_addr().expect("stub address");
+    let stub = answer_once(listener, "503 Service Unavailable");
+
+    assert_not_ready(&healthcheck(&address.to_string()), "503");
+    assert_eq!(stub.join().expect("stub"), "GET /readyz HTTP/1.1");
+}
+
+#[test]
+fn gives_up_on_a_listener_that_never_answers() {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind silent listener");
+    let address = listener.local_addr().expect("listener address");
+    let started = Instant::now();
+
+    assert_not_ready(&healthcheck(&address.to_string()), "timed out");
+    assert!(started.elapsed() >= Duration::from_secs(2));
+    assert!(started.elapsed() < Duration::from_secs(10));
+}
+
+#[test]
+fn reaches_an_ipv6_bind_address() {
+    let listener = TcpListener::bind("[::1]:0").expect("bind IPv6 stub");
+    let address = listener.local_addr().expect("stub address");
+    let stub = answer_once(listener, "204 No Content");
+
+    assert_ready(&healthcheck(&address.to_string()));
+    stub.join().expect("stub");
+}
+
+#[test]
+fn asks_loopback_when_bound_to_all_interfaces() {
+    for (loopback, all_interfaces) in [("127.0.0.1:0", "0.0.0.0"), ("[::1]:0", "[::]")] {
+        let listener = TcpListener::bind(loopback).expect("bind stub");
+        let port = listener.local_addr().expect("stub address").port();
+        let stub = answer_once(listener, "204 No Content");
+
+        assert_ready(&healthcheck(&format!("{all_interfaces}:{port}")));
+        stub.join().expect("stub");
+    }
+}
+
+#[test]
+fn rejects_an_invalid_bind_address() {
+    assert_not_ready(&healthcheck("not a socket address"), "GATEWAY_BIND_ADDR");
 }

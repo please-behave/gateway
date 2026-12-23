@@ -1,0 +1,12 @@
+id: REQ-0027
+name: Readiness check command in the image
+area: operations
+description: >-
+  The gateway executable must provide a command that asks the instance
+  listening on the loopback address at the configured port for its readiness
+  and waits at most two seconds. It must succeed only on a success status,
+  otherwise fail and state the cause in one line, need no setting besides the
+  bind address and write no credential.
+rationale: >-
+  The image contains no shell, and a container setup that replaces instances
+  one after another must detect when a new instance is ready.

@@ -18,8 +18,8 @@ scope:
     Reports the reason of every rejection it produces itself in the X-Reason
     response header, except for status 401.
   - >-
-    Provides the command line entry points that serve requests and generate an
-    API key.
+    Provides the command line entry points that serve requests, generate an API
+    key and check the readiness of a running instance.
 out_of_scope:
   - description: Authenticating senders and rate-limiting them.
     owner: COMP-0002
@@ -33,6 +33,7 @@ must_not:
   - >-
     Read a client address or rely on a forwarded header.
 files:
+  - src/healthcheck.rs
   - src/lib.rs
   - src/main.rs
 depends_on:
@@ -45,3 +46,4 @@ requirements:
   - REQ-0010
   - REQ-0022
   - REQ-0023
+  - REQ-0027
