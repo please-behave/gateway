@@ -303,6 +303,7 @@ fn rejects_invalid_commit_links_before_delivery() {
     for (field, invalid) in [
         ("repository", json!("")),
         ("repository", json!("a".repeat(2049))),
+        ("repository", json!("github.com/example/pro\0ject")),
         ("commit", json!("0123456")),
         ("commit", json!(format!("{RELEASE_COMMIT}\n"))),
         ("run_ids", json!([])),
@@ -1143,6 +1144,11 @@ fn rejects_invalid_attestation_shapes_and_bounds() {
         ),
         VALID.replace("pre-push", &"x".repeat(129)),
         VALID.replace("github.com/example/project", &"x".repeat(2049)),
+        VALID.replace(
+            "github.com/example/project",
+            r"github.com/example/pro\u0000ject",
+        ),
+        VALID.replace(r#""id":"test""#, r#""id":"te\u0000st""#),
         VALID.replace("0123456789abcdef0123456789abcdef01234567", &"x".repeat(65)),
         VALID.replace(r#""id":"test""#, &format!(r#""id":"{}""#, "x".repeat(513))),
         VALID.replace(

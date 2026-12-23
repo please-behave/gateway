@@ -9,9 +9,9 @@
   "then": { "required": ["commit"] },
   "properties": {
     "schema_version": { "type": "integer", "minimum": 0, "maximum": 2147483647 },
-    "repository": { "type": "string", "minLength": 1, "maxLength": 2048 },
+    "repository": { "type": "string", "minLength": 1, "maxLength": 2048, "not": { "pattern": "\\u0000" } },
     "run_id": { "type": "string", "pattern": "^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}(?![\\s\\S])" },
-    "commit": { "type": "string", "pattern": "^([0-9a-fA-F]{40}|[0-9a-fA-F]{64})(?![\\s\\S])" },
+    "commit": { "type": "string", "pattern": "^(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})(?![\\s\\S])" },
     "agent": { "type": "string", "minLength": 1, "maxLength": 256, "not": { "pattern": "\\u0000" } },
     "context": { "type": "string", "minLength": 1, "maxLength": 128, "not": { "pattern": "\\u0000" } },
     "execution_points": {
@@ -33,7 +33,7 @@
         "additionalProperties": false,
         "required": ["id", "kind", "status"],
         "properties": {
-          "id": { "type": "string", "minLength": 1, "maxLength": 512 },
+          "id": { "type": "string", "minLength": 1, "maxLength": 512, "not": { "pattern": "\\u0000" } },
           "kind": { "enum": ["check", "review", "integrity"] },
           "status": { "enum": ["PASS", "FAIL", "ERROR", "NOT_RUN", "WARN"] },
           "duration_ms": { "type": "integer", "minimum": 0, "maximum": 86400000 },

@@ -1,0 +1,14 @@
+id: REQ-0028
+name: Keep the ingest schemas aligned with the ledger
+area: contracts
+description: >-
+  The ledger owns the payload of the ingest contracts. Each public ingest
+  schema of the gateway must accept the same payload as the ledger's ingest
+  schema of the same name in the pinned ledger release. It may differ only by
+  the envelope the gateway adds and by differences that are each listed with a
+  reason.
+rationale: >-
+  A document that the gateway accepts and the ledger refuses fails only after
+  admission.
+decisions:
+  - DEC-0006

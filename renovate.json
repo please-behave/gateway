@@ -8,6 +8,20 @@
     "github>christianpflugradt/repository-catalog:renovate-governor",
     "github>christianpflugradt/repository-catalog:renovate-content-aware"
   ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^mise\\.toml$/"
+      ],
+      "matchStrings": [
+        "LEDGER_SCHEMA_VERSION = \"(?<currentValue>\\d+\\.\\d+\\.\\d+)\""
+      ],
+      "datasourceTemplate": "github-releases",
+      "depNameTemplate": "please-behave/ledger",
+      "extractVersionTemplate": "^v(?<version>.*)$"
+    }
+  ],
   "lockFileMaintenance": {
     "enabled": true,
     "extends": [
@@ -20,12 +34,19 @@
   "minimumReleaseAgeBehaviour": "timestamp-optional",
   "packageRules": [
     {
+      "matchPackageNames": [
+        "please-behave/ledger"
+      ],
+      "minimumReleaseAge": "0 days"
+    },
+    {
       "matchUpdateTypes": [
         "major"
       ],
       "minimumReleaseAge": "14 days",
       "matchPackageNames": [
         "!please-behave/cli",
+        "!please-behave/ledger",
         "!please-behave/action"
       ]
     },

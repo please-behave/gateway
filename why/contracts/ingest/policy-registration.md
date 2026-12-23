@@ -22,6 +22,7 @@ that identifies the same numeric version, so `A.B` equals `A.B.0`, or neither
 does. The version has no effect on what applies (why:DEC-0065). Assignments must
 reference declared classes. Each assignment's stage dates must be real and
 unique, and its minimum versions must stay the same or increase when sorted by date.
+The `name` of an attribute class has 1 to 256 characters.
 The optional `waivers` list follows the same contracts: each waiver names a
 repository and a Rule Set with normalized identities, a `reason` of 1 to 1,024
 characters and a real `expires` calendar date. A repository and Rule Set may

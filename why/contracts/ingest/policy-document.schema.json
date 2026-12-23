@@ -71,7 +71,8 @@
             },
             "name": {
               "$ref": "rule-set-registration.schema.json#/$defs/text",
-              "minLength": 1
+              "minLength": 1,
+              "maxLength": 256
             },
             "values": {
               "type": "array",

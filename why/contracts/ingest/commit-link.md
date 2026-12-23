@@ -2,7 +2,7 @@
 
 Send a JSON document matching [the commit link schema](commit-link.schema.json)
 to `POST /v1/commit-links` with `Authorization: Bearer <credential>`.
-The document contains a repository, a full Git object ID for the commit
+The document contains a repository without NUL characters, a full Git object ID for the commit
 (40 or 64 hexadecimal characters), and 1 to 100 run IDs in the same UUID form
 as [attestations](attestation.md). A commit link associates earlier Git-hook
 runs with a commit (why:DEC-0068).

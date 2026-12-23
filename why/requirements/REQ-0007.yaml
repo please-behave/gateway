@@ -8,6 +8,7 @@ description: >-
   413 for an oversized body and 400 for a malformed or schema-invalid body.
   The schema must bound lengths and counts and reject unknown fields, including
   a client-supplied sender. Only a valid request can proceed past these checks.
+  The repository and the result IDs must not contain NUL characters.
   Attestations must include a commit when their execution points contain
   check and may omit it otherwise. A supplied commit must be 40 or 64
   hexadecimal characters. An optional agent must be a self-reported

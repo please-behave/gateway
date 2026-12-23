@@ -86,6 +86,8 @@ retains the existing API and document format versions.
 
 ## Rule metadata
 
+The `repository` and each result's `id` contain no NUL characters.
+
 Each result keeps its run-scoped `id` and may include a `rule` object with
 `source` (the normalized Git repository identity), `path` (the
 repository-relative rule directory) and `id` (the rule ID within that source),

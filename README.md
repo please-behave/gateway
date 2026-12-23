@@ -44,6 +44,10 @@ Policy registrations require GitHub OIDC with a verified Git branch ref. Each po
 
 See the public ingest contracts for [attestations](why/contracts/ingest/attestation.md), [commit links](why/contracts/ingest/commit-link.md), [push records](why/contracts/ingest/push.md), [rule registrations](why/contracts/ingest/rule-registration.md), [Rule Set registrations](why/contracts/ingest/rule-set-registration.md), [policy registrations](why/contracts/ingest/policy-registration.md), [deployment target registrations](why/contracts/ingest/target-registration.md), [release facts](why/contracts/ingest/release-fact.md), and [deployment facts](why/contracts/ingest/deployment-fact.md).
 
+## Development
+
+Run `mise install` and then `mise run setup`. Setup fetches the ingest schemas of the ledger release that `mise.toml` pins as `LEDGER_SCHEMA_VERSION` into the git-ignored `vendor/ledger-schemas`. A test compares the gateway's ingest schemas with them, because the ledger owns the payload of these contracts.
+
 ## Health endpoints
 
 `GET /healthz` reports liveness and `GET /readyz` reports whether the service completed valid configuration. Both return `204 No Content`. Readiness uses local configuration only.

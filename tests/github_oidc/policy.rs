@@ -130,6 +130,25 @@ async fn rejects_unverified_policy_attribution_and_invalid_branches() {
     assert!(ledger.requests.try_recv().is_err());
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn bounds_the_name_of_an_attribute_class_at_256_characters() {
+    let ledger = LedgerStub::reply(200, &receipt(&["created"]).to_string());
+    let gateway = start_gateway(2, 8192, 1000, ledger.address).await;
+    let token = branch_token(Some(json!(BRANCH)));
+    let named = |length| {
+        let mut request = batch();
+        request["policies"][0]["document"]["classes"]["named"] =
+            json!({"type": "attribute", "name": "é".repeat(length), "values": ["a"]});
+        request
+    };
+    expect_status(&register(&gateway, &token, &named(256)), 200);
+    expect_reason(
+        &register(&gateway, &token, &named(257)),
+        400,
+        "invalid_document",
+    );
+}
+
 fn waiver() -> Value {
     json!({
         "repository": "github.com/example/legacy",
