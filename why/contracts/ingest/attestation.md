@@ -65,7 +65,8 @@ The address belongs to the envelope only and is never read from the document.
 ## Commit and agent
 
 An attestation whose `execution_points` includes `check` must include
-`commit`. Other execution points can report without a commit. An attestation
+`commit`. Other execution points can report without a commit. A supplied
+`commit` is a full object ID of 40 or 64 hexadecimal characters. An attestation
 may include `agent` as an opaque, self-reported string of 1 to 256 Unicode
 characters without NUL. The gateway preserves supplied values and leaves
 omitted fields absent in the ledger envelope.

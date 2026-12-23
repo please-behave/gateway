@@ -18,7 +18,7 @@ use support::http::{Gateway, request, start_gateway, unused_address};
 
 const FIRST_KEY: &str = "fixture-ingest-key-first";
 const SECOND_KEY: &str = "fixture-ingest-key-second";
-const VALID: &str = r#"{"schema_version":1,"repository":"github.com/example/project","commit":"0123456789abcdef","execution_points":["pre-push"],"overall":"PASS","results":[{"id":"test","kind":"check","status":"WARN"}]}"#;
+const VALID: &str = r#"{"schema_version":1,"repository":"github.com/example/project","commit":"0123456789abcdef0123456789abcdef01234567","execution_points":["pre-push"],"overall":"PASS","results":[{"id":"test","kind":"check","status":"WARN"}]}"#;
 const RULE_IDENTITY: &str =
     r#""source":"github.com/example/rules","path":"rules/verify","id":"verify""#;
 const RECEIPT: &str = r#"{"id":"0198b0a7-46a8-7000-8000-000000000001"}"#;
@@ -665,7 +665,7 @@ fn rejects_api_keys_on_registration_and_fact_routes_before_checking_the_body() {
 #[test]
 fn rejects_invalid_optional_attestation_fields_before_forwarding() {
     let ledger = LedgerStub::reply(201, RECEIPT);
-    let gateway = start_with_ledger(&entry("build", FIRST_KEY), 10, 4096, 1000, ledger.address);
+    let gateway = start_with_ledger(&entry("build", FIRST_KEY), 20, 4096, 1000, ledger.address);
     let mut attestation: Value = serde_json::from_str(VALID).unwrap();
     attestation.as_object_mut().unwrap().remove("commit");
     for points in [json!(["check"]), json!(["pre-push", "check"])] {
@@ -675,6 +675,19 @@ fn rejects_invalid_optional_attestation_fields_before_forwarding() {
     }
 
     attestation["execution_points"] = json!(["pre-push"]);
+    for commit in [
+        json!(""),
+        json!("0123456789abcdef"),
+        json!("g".repeat(40)),
+        json!("a".repeat(41)),
+        json!(format!("{RELEASE_COMMIT}\n")),
+        Value::Null,
+    ] {
+        attestation["commit"] = commit;
+        let response = submit(&gateway, Some(FIRST_KEY), "", &attestation.to_string());
+        expect_status(&response, 400);
+    }
+    attestation.as_object_mut().unwrap().remove("commit");
     for agent in [
         json!(""),
         json!("a\0b"),
@@ -1130,7 +1143,7 @@ fn rejects_invalid_attestation_shapes_and_bounds() {
         ),
         VALID.replace("pre-push", &"x".repeat(129)),
         VALID.replace("github.com/example/project", &"x".repeat(2049)),
-        VALID.replace("0123456789abcdef", &"x".repeat(65)),
+        VALID.replace("0123456789abcdef0123456789abcdef01234567", &"x".repeat(65)),
         VALID.replace(r#""id":"test""#, &format!(r#""id":"{}""#, "x".repeat(513))),
         VALID.replace(
             r#"{"id":"test","kind":"check","status":"WARN"}"#,

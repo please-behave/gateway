@@ -242,7 +242,7 @@ fn attestation(repository: &str) -> Value {
     json!({
         "schema_version": 1,
         "repository": repository,
-        "commit": "0123456789abcdef",
+        "commit": "0123456789abcdef0123456789abcdef01234567",
         "execution_points": ["pre-push"],
         "overall": "PASS",
         "results": [{"id":"test","kind":"check","status":"WARN"}]

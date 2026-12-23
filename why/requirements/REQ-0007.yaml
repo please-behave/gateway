@@ -9,7 +9,8 @@ description: >-
   The schema must bound lengths and counts and reject unknown fields, including
   a client-supplied sender. Only a valid request can proceed past these checks.
   Attestations must include a commit when their execution points contain
-  check and may omit it otherwise. An optional agent must be a self-reported
+  check and may omit it otherwise. A supplied commit must be 40 or 64
+  hexadecimal characters. An optional agent must be a self-reported
   string of 1 to 256 Unicode characters without NUL characters.
   An optional run_id must be a self-reported UUID in hyphenated hexadecimal form.
   An optional context must be a self-reported string of 1 to 128 characters

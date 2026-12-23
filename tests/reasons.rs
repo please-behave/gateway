@@ -18,7 +18,7 @@ use sha2::{Digest, Sha256};
 use support::http::{Gateway, request, start_gateway, unused_address};
 
 const KEY: &str = "fixture-reason-key";
-const VALID: &str = r#"{"schema_version":1,"repository":"github.com/example/project","commit":"0123456789abcdef","execution_points":["pre-push"],"overall":"PASS","results":[{"id":"test","kind":"check","status":"WARN"}]}"#;
+const VALID: &str = r#"{"schema_version":1,"repository":"github.com/example/project","commit":"0123456789abcdef0123456789abcdef01234567","execution_points":["pre-push"],"overall":"PASS","results":[{"id":"test","kind":"check","status":"WARN"}]}"#;
 const RECEIPT: &str = r#"{"id":"0198b0a7-46a8-7000-8000-000000000001"}"#;
 const ATTESTATIONS: &str = "/v1/attestations";
 
