@@ -19,8 +19,8 @@ entries, strings up to 65,536 characters and integers are signed 64-bit. Each
 file map has up to 4,096 paths of 1 to 256 characters, each a relative path
 without empty, `.` or `..` segments, backslashes or NUL, and a hash of the
 form `sha256:` and 64 lowercase hexadecimal digits. Only this version 2 shape
-is accepted. A request in the earlier shape, without `definition` and `files`,
-is rejected as `400` with the reason `invalid_document`.
+is accepted. A request without `definition` or `files` is rejected as `400` with
+the reason `invalid_document`.
 
 Each rule carries its complete [rule knowledge document](https://github.com/please-behave/cli/blob/main/why/contracts/rule-knowledge/rule.schema.json).
 The gateway checks required fields and bounds, and forwards unfamiliar

@@ -23,8 +23,8 @@ contents, including line endings.
 
 Each set carries its parsed set definition in `definition`, with the bounds
 of a rule definition. Its keys must not include `version` (why:DEC-0041). Only this version 2 shape is accepted. A
-request in the earlier shape, without `definition`, or with a member digest in
-the `v1:sha256:` format is rejected as `400` with the reason
+request without `definition`, or with a member digest in
+the `v1:sha256:` format, is rejected as `400` with the reason
 `invalid_document`. A member's `digest` is the `v2:sha256:` digest that the
 ledger returned for the registered rule.
 

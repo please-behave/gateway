@@ -140,8 +140,7 @@ A reason is a stable identifier of a case: lowercase letters, digits and
 underscores, starting with a letter, at most 64 characters. A code is never
 renamed or reused (why:DEC-0038). Every response also carries `X-Request-Id`,
 the ID that the gateway generates for the request and writes to its log; a
-value supplied by the client is ignored. Adding these headers is an additive
-change of version 1.
+value supplied by the client is ignored.
 
 | Status | `X-Reason` | Case |
 | --- | --- | --- |
