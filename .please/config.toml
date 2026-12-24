@@ -47,7 +47,7 @@ ref = "f526ec0c81948f7c4b7e0257bbd72b98b11eadc8"
 [[imports]]
 git = "https://github.com/why-first/why-rules.git"
 path = "rulesets/why"
-ref = "1e90a732737d4dc781223416f0f222bd3468cf9c"
+ref = "5b43dc5ff7f2fccfe0b1e92d24b96d238175edc3"
 
 [[imports]]
 git = "https://github.com/christianpflugradt/repository-catalog.git"
