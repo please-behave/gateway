@@ -1212,10 +1212,9 @@ fn invalid_ingest_configuration_fails_without_echoing_the_input() {
             .env(variable, &value)
             .output()
             .expect("run gateway with invalid configuration");
-        let error = String::from_utf8(result.stderr).unwrap();
-        assert!(!result.status.success());
+        support::assert_failed_start(&result, variable);
         assert_eq!(result.stdout, [] as [u8; 0]);
-        assert!(error.contains(variable), "{error}");
+        let error = String::from_utf8(result.stderr).unwrap();
         if variable == "GATEWAY_API_KEYS" {
             assert!(!error.contains(&value) && !error.contains(FIRST_KEY));
         }
@@ -1250,10 +1249,9 @@ fn rejects_invalid_github_oidc_configuration_before_serving() {
         let result = command
             .output()
             .expect("run gateway with invalid configuration");
-        assert!(!result.status.success());
+        support::assert_failed_start(&result, invalid);
         assert_eq!(result.stdout, [] as [u8; 0]);
         let error = String::from_utf8(result.stderr).unwrap();
-        assert!(error.contains(invalid), "{error}");
         assert!(!error.contains(repositories));
     }
 }

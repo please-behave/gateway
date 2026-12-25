@@ -8,4 +8,5 @@ RUN cargo build --release --locked
 FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd
 COPY --from=build /src/target/release/gateway /usr/local/bin/gateway
 USER nonroot
+EXPOSE 8080
 ENTRYPOINT ["/usr/local/bin/gateway"]

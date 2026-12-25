@@ -1,4 +1,4 @@
-//! @verifies REQ-0001, REQ-0002, REQ-0003, REQ-0004, REQ-0022, REQ-0023, REQ-0027
+//! @verifies REQ-0001, REQ-0002, REQ-0003, REQ-0004, REQ-0022, REQ-0023, REQ-0027, REQ-0029
 
 #[path = "support/free_port.rs"]
 mod free_port;
@@ -20,6 +20,8 @@ use support::http::{UNREACHABLE, request, start_gateway};
 #[test]
 fn rejects_invalid_configuration() {
     for (name, value) in [
+        ("GATEWAY_LEDGER_URL", ""),
+        ("GATEWAY_LEDGER_URL", " "),
         ("GATEWAY_LEDGER_URL", "not a URL"),
         ("GATEWAY_LEDGER_URL", "http://ledger.test:99999"),
         (
@@ -35,14 +37,34 @@ fn rejects_invalid_configuration() {
             .env(name, value)
             .output()
             .expect("run gateway");
-        let error = String::from_utf8_lossy(&output.stderr);
 
-        assert!(!output.status.success(), "{name} accepted {value}");
-        assert!(
-            error.contains(name),
-            "missing diagnostic for {name}: {error}"
-        );
-        assert!(!error.contains("fixture-secret"));
+        support::assert_failed_start(&output, name);
+        assert!(!String::from_utf8_lossy(&output.stderr).contains("fixture-secret"));
+    }
+}
+
+#[test]
+fn treats_empty_optional_variables_as_unset_and_keeps_authentication_closed() {
+    for value in ["", " "] {
+        let gateway = start_gateway(1024, 1000, |command| {
+            for name in support::VARIABLES {
+                if !matches!(name, "GATEWAY_LEDGER_URL" | "GATEWAY_BIND_ADDR") {
+                    command.env(name, value);
+                }
+            }
+        });
+        let unauthenticated = "POST /v1/attestations HTTP/1.1\r\nHost: test\r\nConnection: close\r\nContent-Length: 2\r\n";
+        for authorization in [
+            "",
+            "Authorization: Bearer \r\n",
+            "Authorization: Bearer x\r\n",
+        ] {
+            let response = request(
+                gateway.address,
+                &format!("{unauthenticated}{authorization}\r\n{{}}"),
+            );
+            assert!(response.starts_with("HTTP/1.1 401"), "{response}");
+        }
     }
 }
 
@@ -113,7 +135,7 @@ fn enforces_request_body_limit_and_redacts_authorization() {
     assert!(!health.contains(secret));
     assert!(!logs.contains(secret));
     assert!(!logs.to_ascii_lowercase().contains("authorization"));
-    let request_id = health
+    let request_id = response
         .lines()
         .find_map(|line| line.strip_prefix("x-request-id: "))
         .expect("gateway sets the request ID");

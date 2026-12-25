@@ -1,0 +1,16 @@
+id: REQ-0029
+name: Validate the environment before serving
+area: operations
+description: >-
+  The gateway must validate its environment configuration before it serves
+  requests. An optional variable that is set but empty or blank counts as
+  unset, so that an authentication method without a value stays disabled. A
+  required variable that is missing, empty or blank and any invalid value
+  must fail the start with exit status 1. A failed start must write its cause
+  as one structured line at level error, which names the affected variable
+  and omits credential values.
+rationale: >-
+  Container setups pass unset variables as empty strings, and an operator
+  finds the cause of a failed start where all other logs are collected.
+decisions:
+  - why:DEC-0038

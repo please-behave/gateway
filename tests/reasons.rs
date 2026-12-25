@@ -155,6 +155,21 @@ fn logs_client_rejections_and_successes_at_info() {
 }
 
 #[test]
+fn logs_only_failing_health_requests() {
+    let gateway = start_gateway(1024, 1000, |_| {});
+    for path in ["/healthz", "/readyz"] {
+        expect_status(&get(&gateway, path), 204);
+    }
+    let rejected = request(
+        gateway.address,
+        "HEAD /readyz HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n",
+    );
+    expect_status(&rejected, 405);
+
+    assert_completed(&gateway.stop(), 405, "INFO", Some("method_not_allowed"));
+}
+
+#[test]
 fn logs_no_credential_document_or_ledger_response() {
     let ledger = LedgerStub::reply(200, "ledger-diagnostic");
     let gateway = start(8, 1024, 1000, ledger.address);
@@ -189,9 +204,9 @@ fn filters_the_log_by_gateway_log() {
     expect_status(
         &request(
             address,
-            "GET /healthz HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n",
+            "GET /missing HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n",
         ),
-        204,
+        404,
     );
     child.kill().expect("stop gateway");
     let mut logs = String::new();
@@ -214,10 +229,8 @@ fn refuses_to_start_with_an_invalid_log_filter() {
         .stdout(Stdio::null())
         .output()
         .expect("run gateway");
-    let error = String::from_utf8_lossy(&output.stderr);
 
-    assert!(!output.status.success());
-    assert!(error.contains("GATEWAY_LOG"), "{error}");
+    support::assert_failed_start(&output, "GATEWAY_LOG");
 }
 
 fn completed_lines(logs: &str) -> Vec<Value> {

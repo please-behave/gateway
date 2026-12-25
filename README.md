@@ -10,7 +10,7 @@ It is released as the container image `ghcr.io/please-behave/gateway`. The purpo
 
 ## Configuration
 
-The gateway is configured through environment variables. It exits before serving requests when a value is invalid.
+The gateway is configured through environment variables. An optional variable that is set but empty counts as unset. The gateway exits with status 1 before serving requests when a value is invalid or a required one is missing or empty, and logs the variable and the problem as one JSON line at level `error`.
 
 | Variable | Required | Default | Description |
 |---|---:|---|---|
@@ -24,7 +24,7 @@ The gateway is configured through environment variables. It exits before serving
 | `GATEWAY_GITHUB_OIDC_AUDIENCE` | with GitHub OIDC | — | Expected audience in the GitHub Actions token, compared exactly. |
 | `GATEWAY_RATE_LIMIT_PER_MINUTE` | no | `60` | Positive request allowance per API key or GitHub OIDC repository and gateway instance, shared across public ingest. Each 60-second window starts with the first request for that identity or with the first request after the previous window expires. |
 
-The gateway writes structured JSON logs to standard error, one line per request with its route, status, duration and, for every status other than 2xx, a reason. For each request it generates an ID, returns it in the `X-Request-Id` response header, writes it as `span.request_id` on every line of the request and sends it to the ledger in `X-Request-Id`. Every response other than 2xx except 401 carries its reason in the `X-Reason` header ([codes](why/contracts/ingest/attestation.md#reasons-for-rejections)). The logs omit credentials, submitted documents and ledger response bodies.
+The gateway writes structured JSON logs to standard error, one line per request with its route, status, duration and, for every status other than 2xx, a reason. Successful health and readiness checks are not logged. For each request it generates an ID, returns it in the `X-Request-Id` response header, writes it as `span.request_id` on every line of the request and sends it to the ledger in `X-Request-Id`. Every response other than 2xx except 401 carries its reason in the `X-Reason` header ([codes](why/contracts/ingest/attestation.md#reasons-for-rejections)). The logs omit credentials, submitted documents and ledger response bodies.
 
 The [policy registration contract](why/contracts/ingest/policy-registration.md) lists the six `GATEWAY_POLICY_MAX_*` settings and their defaults.
 
@@ -48,7 +48,7 @@ Run `mise install` and then `mise run setup`. Setup fetches the ingest schemas o
 
 ## Health endpoints
 
-`GET /healthz` reports liveness and `GET /readyz` reports whether the service completed valid configuration. Both return `204 No Content`. Readiness uses local configuration only.
+`GET /healthz` reports liveness and `GET /readyz` reports whether the service completed valid configuration. Both return `204 No Content`. The image declares port 8080, the default of `GATEWAY_BIND_ADDR`. Readiness uses local configuration only.
 
 The image contains no shell, so the binary checks itself: `gateway healthcheck` requests `/readyz` of the instance in the same container and exits with 0 on a success status and with 1 otherwise, with one line on standard error that says why. It waits at most two seconds and reads only `GATEWAY_BIND_ADDR`: it connects to the loopback address of that address family at its port, so the instance has to listen on loopback or on all interfaces. The image declares no `HEALTHCHECK`; the setup that runs the container decides whether and how often to call the command, for example in Compose:
 

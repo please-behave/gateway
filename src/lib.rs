@@ -38,6 +38,8 @@ use reason::Reason;
 const DEFAULT_BIND_ADDR: &str = "0.0.0.0:8080";
 const DEFAULT_MAX_BODY_BYTES: usize = 1_048_576;
 const DEFAULT_REQUEST_TIMEOUT_MS: usize = 30_000;
+const DEFAULT_LOG: &str = "info";
+const PROBE_ROUTES: [&str; 2] = ["/healthz", "/readyz"];
 
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -85,9 +87,11 @@ fn gateway_routes(
     ledger: ledger::Ledger,
     github_oidc: Option<github_oidc::GitHubOidc>,
 ) -> Result<Router> {
-    let health_routes = Router::new()
-        .route("/healthz", any(health))
-        .route("/readyz", any(health))
+    let health_routes = PROBE_ROUTES
+        .into_iter()
+        .fold(Router::new(), |router, route| {
+            router.route(route, any(health))
+        })
         .layer(RequestBodyLimitLayer::new(config.max_body_bytes))
         .layer(request_timeout(config));
     Ok(log_requests(health_routes.merge(ingest::routes(
@@ -168,11 +172,12 @@ async fn log_request(mut request: Request, next: Next) -> Response {
         {
             reason.mark(&mut response);
         }
-        log_completed(
-            route.as_ref().map(MatchedPath::as_str),
-            &response,
-            started.elapsed(),
-        );
+        let route = route.as_ref().map(MatchedPath::as_str);
+        let answered_probe = response.status().is_success()
+            && route.is_some_and(|route| PROBE_ROUTES.contains(&route));
+        if !answered_probe {
+            log_completed(route, &response, started.elapsed());
+        }
         response.headers_mut().insert("x-request-id", header);
         response
     }
@@ -203,11 +208,11 @@ fn log_completed(route: Option<&str>, response: &Response, elapsed: Duration) {
     }
 }
 
+/// Starts logging, with the default filter when `GATEWAY_LOG` is invalid so that the caller can log the error.
 fn init_logging() -> Result<()> {
-    let filter = match optional("GATEWAY_LOG")?.filter(|value| !value.trim().is_empty()) {
-        Some(directive) => EnvFilter::try_new(directive)
-            .context("GATEWAY_LOG must be a tracing filter directive, for example info")?,
-        None => EnvFilter::new("info"),
+    let (filter, result) = match log_filter() {
+        Ok(filter) => (filter, Ok(())),
+        Err(error) => (EnvFilter::new(DEFAULT_LOG), Err(error)),
     };
     tracing_subscriber::fmt()
         .json()
@@ -217,7 +222,13 @@ fn init_logging() -> Result<()> {
         .with_env_filter(filter)
         .with_writer(std::io::stderr)
         .init();
-    Ok(())
+    result
+}
+
+fn log_filter() -> Result<EnvFilter> {
+    let directive = optional("GATEWAY_LOG")?.unwrap_or_else(|| DEFAULT_LOG.to_owned());
+    EnvFilter::try_new(directive)
+        .context("GATEWAY_LOG must be a tracing filter directive, for example info")
 }
 
 async fn shutdown_signal(#[cfg(unix)] mut terminate: tokio::signal::unix::Signal) {
@@ -232,15 +243,12 @@ async fn shutdown_signal(#[cfg(unix)] mut terminate: tokio::signal::unix::Signal
 }
 
 fn required(name: &str) -> Result<String> {
-    match optional(name)? {
-        Some(value) if !value.trim().is_empty() => Ok(value),
-        _ => bail!("{name} must be set and non-empty"),
-    }
+    optional(name)?.with_context(|| format!("{name} must be set and non-empty"))
 }
 
 fn optional(name: &str) -> Result<Option<String>> {
     match env::var(name) {
-        Ok(value) => Ok(Some(value)),
+        Ok(value) => Ok(Some(value).filter(|value| !value.trim().is_empty())),
         Err(env::VarError::NotPresent) => Ok(None),
         Err(env::VarError::NotUnicode(_)) => bail!("{name} must be valid UTF-8"),
     }

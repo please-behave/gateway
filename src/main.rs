@@ -6,7 +6,12 @@ use anyhow::{Result, bail};
 async fn main() -> Result<ExitCode> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     match args.as_slice() {
-        [] => gateway::run().await?,
+        [] => {
+            if let Err(error) = gateway::run().await {
+                tracing::error!("{error:#}");
+                return Ok(ExitCode::FAILURE);
+            }
+        }
         [command] if command == "healthcheck" => {
             // A health check reports its failure on a single line.
             if let Err(error) = gateway::healthcheck().await {
