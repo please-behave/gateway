@@ -70,6 +70,11 @@ const SENDER: &str = "envelope: the gateway adds the authenticated sender";
 const AUTH_METHOD: &str = "envelope: the gateway adds how the sender authenticated";
 const POLICY_REF: &str = "envelope: the gateway adds the verified branch of a policy registration";
 
+const DELIVERY: &str =
+    "envelope: the gateway adds the time of receipt and the identity of the delivery";
+
+const RECEIVED_AT: &str = r#"{"format":"date-time","pattern":"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-5][0-9](?:\\.[0-9]{1,6})?Z(?![\\s\\S])","type":"string"}"#;
+const DELIVERY_ID: &str = r#"{"pattern":"^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}(?![\\s\\S])","type":"string"}"#;
 const TEXT: &str = r#"{"minLength":1,"not":{"pattern":"\\u0000"},"type":"string"}"#;
 const KEY: &str = r#"{"maxLength":256,"minLength":1,"not":{"pattern":"\\u0000"},"type":"string"}"#;
 const METHODS: &str = r#"{"enum":["api_key","github_oidc"]}"#;
@@ -130,6 +135,22 @@ fn envelope() -> Vec<Intended> {
             POLICY_REF,
         ),
     ];
+    for schema in ["attestation", "commit-link", "push"] {
+        differences.extend([
+            differs(
+                schema,
+                "/properties/received_at",
+                ByLedger(RECEIVED_AT),
+                DELIVERY,
+            ),
+            differs(
+                schema,
+                "/properties/delivery_id",
+                ByLedger(DELIVERY_ID),
+                DELIVERY,
+            ),
+        ]);
+    }
     for schema in ["deployment-fact", "release-fact"] {
         differences.extend([
             differs(
