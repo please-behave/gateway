@@ -1,5 +1,7 @@
 //! @verifies REQ-0001, REQ-0002, REQ-0003, REQ-0004, REQ-0022, REQ-0023, REQ-0027, REQ-0029
 
+#[path = "support/failed_start.rs"]
+mod failed_start;
 #[path = "support/free_port.rs"]
 mod free_port;
 mod support;
@@ -14,6 +16,7 @@ use std::{
 };
 
 use axum::{Router, routing::get};
+use failed_start::assert_failed_start;
 use gateway::{Config, IngestConfig, app, with_limits};
 use support::http::{UNREACHABLE, request, start_gateway};
 
@@ -38,7 +41,7 @@ fn rejects_invalid_configuration() {
             .output()
             .expect("run gateway");
 
-        support::assert_failed_start(&output, name);
+        assert_failed_start(&output, name);
         assert!(!String::from_utf8_lossy(&output.stderr).contains("fixture-secret"));
     }
 }

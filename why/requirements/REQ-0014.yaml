@@ -12,5 +12,5 @@ rationale: >-
   Release workflows need an attributable record of the commit for a version
   and a way to distinguish a confirmed record from a delivery failure.
 decisions:
-  - DEC-0002
+  - DEC-0009
   - why:DEC-0059

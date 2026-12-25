@@ -1,14 +1,20 @@
 //! @verifies REQ-0002, REQ-0003, REQ-0005, REQ-0006, REQ-0007, REQ-0008, REQ-0009, REQ-0010, REQ-0013, REQ-0019, REQ-0020, REQ-0021, REQ-0022, REQ-0023, REQ-0024, REQ-0026
 
+#[path = "support/delivery.rs"]
+mod delivery;
+#[path = "support/failed_start.rs"]
+mod failed_start;
 #[path = "support/ingest.rs"]
 mod fixtures;
 mod support;
 
+use delivery::delivered;
 use fixtures::{LedgerStub, STALLED_TIMEOUT_MS, expect_reason, expect_status, post};
 
 use std::net::SocketAddr;
 
 use axum::Json;
+use failed_start::assert_failed_start;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use support::http::{Gateway, UNREACHABLE, request, start_gateway};
@@ -49,6 +55,7 @@ fn start_with_ledger(
                 format!("http://{ledger_address}/unused?configuration=ignored"),
             )
             .env("GATEWAY_API_KEYS", keys)
+            .env("GATEWAY_BUFFER_MAX_BYTES", "0")
             .env("GATEWAY_RATE_LIMIT_PER_MINUTE", allowance.to_string());
     })
 }
@@ -103,7 +110,7 @@ fn forwards_one_canonical_envelope_with_only_the_authenticated_sender() {
         r#"{{"const":{{"sender":"build","auth_method":"api_key","attestation":{VALID}}}}}"#
     );
     let Json(expected) = Json::from_bytes(expected.as_bytes()).unwrap();
-    let Json(body) = Json::from_bytes(&body).unwrap();
+    let body = delivered(&body);
     assert!(
         jsonschema::validator_for(&expected)
             .unwrap()
@@ -152,7 +159,7 @@ fn forwards_attestations_with_optional_commit_and_agent() {
         attestation["repository"] = json!("github.com/example/project");
         let (_, body) = ledger.requests.try_recv().unwrap();
         assert_eq!(
-            serde_json::from_slice::<Value>(&body).unwrap(),
+            delivered(&body),
             json!({"sender": "Build", "auth_method": "api_key", "attestation": attestation})
         );
     }
@@ -183,7 +190,7 @@ fn validates_and_preserves_optional_run_ids_on_attestations() {
     );
     let (_, body) = ledger.requests.try_recv().unwrap();
     assert_eq!(
-        serde_json::from_slice::<Value>(&body).unwrap(),
+        delivered(&body),
         json!({"sender": "Build", "auth_method": "api_key", "attestation": attestation})
     );
 }
@@ -218,7 +225,7 @@ fn validates_and_preserves_optional_result_durations() {
         );
         let (_, body) = ledger.requests.try_recv().unwrap();
         assert_eq!(
-            serde_json::from_slice::<Value>(&body).unwrap(),
+            delivered(&body),
             json!({"sender": "Build", "auth_method": "api_key", "attestation": attestation})
         );
     }
@@ -251,7 +258,7 @@ fn validates_and_preserves_optional_contexts_at_any_execution_point() {
         );
         let (_, body) = ledger.requests.try_recv().unwrap();
         assert_eq!(
-            serde_json::from_slice::<Value>(&body).unwrap(),
+            delivered(&body),
             json!({"sender": "Build", "auth_method": "api_key", "attestation": attestation})
         );
     }
@@ -282,7 +289,7 @@ fn forwards_api_key_commit_links_with_the_authenticated_sender_and_shared_allowa
     assert_eq!(headers[0], "POST /v1/commit-links HTTP/1.1");
     link["repository"] = json!("github.com/example/project");
     link["sender"] = json!("Build");
-    assert_eq!(serde_json::from_slice::<Value>(&body).unwrap(), link);
+    assert_eq!(delivered(&body), link);
     expect_status(&submit(&gateway, Some(FIRST_KEY), "", VALID), 429);
     assert!(ledger.requests.try_recv().is_err());
 }
@@ -407,7 +414,7 @@ fn forwards_api_key_push_records_with_the_authenticated_sender_and_shared_allowa
     assert_eq!(headers[0], "POST /v1/pushes HTTP/1.1");
     record["repository"] = json!("github.com/example/project");
     record["sender"] = json!("Build");
-    assert_eq!(serde_json::from_slice::<Value>(&body).unwrap(), record);
+    assert_eq!(delivered(&body), record);
     expect_status(&submit(&gateway, Some(FIRST_KEY), "", VALID), 429);
     assert!(ledger.requests.try_recv().is_err());
 }
@@ -429,12 +436,7 @@ fn admits_push_records_without_a_run_id_from_an_api_key_without_execution_points
         201,
     );
     let (_, body) = ledger.requests.try_recv().unwrap();
-    assert!(
-        serde_json::from_slice::<Value>(&body)
-            .unwrap()
-            .get("run_id")
-            .is_none()
-    );
+    assert!(delivered(&body).get("run_id").is_none());
 }
 
 #[test]
@@ -562,7 +564,7 @@ fn admits_the_most_run_ids_a_push_record_may_carry() {
     record["repository"] = json!("github.com/example/project");
     record["sender"] = json!("Build");
     let (_, body) = ledger.requests.try_recv().unwrap();
-    assert_eq!(serde_json::from_slice::<Value>(&body).unwrap(), record);
+    assert_eq!(delivered(&body), record);
 }
 
 #[test]
@@ -732,7 +734,7 @@ fn forwards_rule_identity_and_versioned_metadata_unchanged() {
             r#"{{"const":{{"sender":"build","auth_method":"api_key","attestation":{attestation}}}}}"#
         );
         let Json(expected) = Json::from_bytes(expected.as_bytes()).unwrap();
-        let Json(body) = Json::from_bytes(&body).unwrap();
+        let body = delivered(&body);
         assert!(
             jsonschema::validator_for(&expected)
                 .unwrap()
@@ -825,7 +827,7 @@ fn forwards_bound_rule_sets_unchanged_when_present() {
         );
         let (_, body) = ledger.requests.try_recv().unwrap();
         assert_eq!(
-            serde_json::from_slice::<Value>(&body).unwrap(),
+            delivered(&body),
             json!({"sender": "build", "auth_method": "api_key", "attestation": payload}),
         );
     }
@@ -1200,6 +1202,9 @@ fn invalid_ingest_configuration_fails_without_echoing_the_input() {
         ("GATEWAY_API_KEYS", format!("bad label:{}", "0".repeat(64))),
         ("GATEWAY_API_KEYS", duplicate),
         ("GATEWAY_RATE_LIMIT_PER_MINUTE", "0".to_owned()),
+        ("GATEWAY_BUFFER_MAX_BYTES", "-1".to_owned()),
+        ("GATEWAY_BUFFER_MAX_AGE_SECONDS", "0".to_owned()),
+        ("GATEWAY_BUFFER_MAX_AGE_SECONDS", "43201".to_owned()),
         ("GATEWAY_POLICY_MAX_POLICIES", "0".to_owned()),
         ("GATEWAY_POLICY_MAX_CLASSES", "0".to_owned()),
         ("GATEWAY_POLICY_MAX_ASSIGNMENTS", "0".to_owned()),
@@ -1212,7 +1217,7 @@ fn invalid_ingest_configuration_fails_without_echoing_the_input() {
             .env(variable, &value)
             .output()
             .expect("run gateway with invalid configuration");
-        support::assert_failed_start(&result, variable);
+        assert_failed_start(&result, variable);
         assert_eq!(result.stdout, [] as [u8; 0]);
         let error = String::from_utf8(result.stderr).unwrap();
         if variable == "GATEWAY_API_KEYS" {
@@ -1249,7 +1254,7 @@ fn rejects_invalid_github_oidc_configuration_before_serving() {
         let result = command
             .output()
             .expect("run gateway with invalid configuration");
-        support::assert_failed_start(&result, invalid);
+        assert_failed_start(&result, invalid);
         assert_eq!(result.stdout, [] as [u8; 0]);
         let error = String::from_utf8(result.stderr).unwrap();
         assert!(!error.contains(repositories));

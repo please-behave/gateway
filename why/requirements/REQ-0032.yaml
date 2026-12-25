@@ -1,0 +1,18 @@
+id: REQ-0032
+name: Pass on kept reports in order and without duplicates
+area: delivery
+description: >-
+  Every attestation, commit link and push record must carry the time at which
+  the gateway received it and an identity created by the gateway, both unchanged
+  on every attempt. The gateway must pass on kept reports in the order of
+  receipt with a growing pause of at most 30 seconds between attempts that fail.
+  A report that keeps causing server errors must move behind the others once
+  the ledger answers for one of them.
+rationale: >-
+  The ledger decides by the time of receipt which run is the newest and
+  recognizes a repeated delivery by its identity, also when only its answer was
+  lost.
+decisions:
+  - DEC-0009
+  - why:DEC-0075
+  - why:DEC-0078

@@ -25,6 +25,8 @@ out_of_scope:
     owner: COMP-0002
   - description: Exchanging attestations and registrations with the ledger.
     owner: COMP-0005
+  - description: Passing on kept reports before the process ends.
+    owner: COMP-0006
 must_not:
   - >-
     Log an authorization header or any credential.

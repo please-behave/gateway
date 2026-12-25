@@ -16,7 +16,7 @@ use sha2::{Digest, Sha256};
 use tokio::{net::TcpListener, task::JoinHandle};
 
 use super::*;
-use crate::{Config, IngestConfig, gateway_routes, ledger::Ledger};
+use crate::{Config, IngestConfig, buffer::Buffer, gateway_routes};
 
 mod ingest;
 #[path = "../support/unreachable.rs"]
@@ -227,7 +227,8 @@ async fn gateway(
         request_timeout: timeout,
         ingest: ingest_config(allowance),
     };
-    Server::start(gateway_routes(&config, Ledger::new(&config).unwrap(), Some(oidc)).unwrap()).await
+    Server::start(gateway_routes(&config, &Buffer::new(&config).unwrap(), Some(oidc)).unwrap())
+        .await
 }
 
 fn ingest_config(allowance: usize) -> IngestConfig {

@@ -23,7 +23,7 @@ rationale: >-
   The gateway can attribute workflow submissions to a repository and enforce
   its authority over its own source.
 decisions:
-  - DEC-0002
+  - DEC-0009
   - DEC-0008
   - why:DEC-0010
   - why:DEC-0040

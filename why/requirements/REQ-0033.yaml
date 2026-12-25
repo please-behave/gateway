@@ -1,0 +1,19 @@
+id: REQ-0033
+name: Account for every kept report
+area: delivery
+description: >-
+  The gateway must give up a kept report only when the ledger refuses it, when
+  it reaches the configured maximum age, which must stay below the age the
+  ledger accepts, or when the gateway ends. On a request to terminate it must
+  try once more to pass on what it holds, for at most five seconds after the
+  open requests have ended. It must log one warning when buffering begins, one
+  information line with the number of reports passed on when it ends, and one
+  warning with request ID and reason for each report it gives up, without
+  content or credentials.
+rationale: >-
+  The sender was told that the report was accepted, so a loss must be visible to
+  the operator.
+decisions:
+  - DEC-0009
+  - why:DEC-0070
+  - why:DEC-0078

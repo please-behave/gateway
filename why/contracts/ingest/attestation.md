@@ -30,25 +30,51 @@ The gateway processes the request in this order. Error responses have empty bodi
    array to contain at least one point and every point to be `pre-commit`,
    `commit-msg` or `pre-push`. The repository is self-asserted for an API key.
    Either permission failure returns `403 Forbidden`.
-5. Submit the canonical ledger envelope once with the authenticated sender and
+5. Submit the canonical ledger envelope with the authenticated sender and
    `auth_method`: `github_oidc` for a verified GitHub OIDC token, `api_key` for
    an API key. Both are derived from the authentication, never from the
    document: a client-supplied `auth_method` is a schema violation and returns
    `400 Bad Request`. For GitHub OIDC the envelope also carries `ci_run_url`
-   (see [Address of the CI run](#address-of-the-ci-run)). The conversion preserves all other attestation fields and
+   (see [Address of the CI run](#address-of-the-ci-run)). `received_at` and
+   `delivery_id` are described under [Outages of the ledger](#outages-of-the-ledger). The conversion preserves all other attestation fields and
    values.
 
 | Status | Meaning |
 | --- | --- |
 | `201 Created` | The ledger confirmed creation. The JSON response contains the ledger's version 7 UUID in `id`. |
-| `503 Service Unavailable` | The ledger could not be reached or returned a server error. |
-| `504 Gateway Timeout` | The connection or ledger exchange exceeded its deadline, including receipt delivery. |
+| `202 Accepted` | The gateway accepted the attestation and passes it on to the ledger later. The body is empty. See [Outages of the ledger](#outages-of-the-ledger). |
+| `503 Service Unavailable` | The ledger does not take the attestation at the moment, and the buffer is full or turned off. |
+| `504 Gateway Timeout` | The buffer is turned off, and the connection or ledger exchange exceeded its deadline, including receipt delivery. |
 | `502 Bad Gateway` | The ledger returned an unexpected response, such as `400` after gateway validation or `201` without a valid creation receipt. |
 
 The configured request deadline covers both inbound processing and the ledger
 exchange. Establishing a ledger connection is also capped at five seconds.
 For a `502`, the gateway logs the failure without the submitted document or
 the ledger response body.
+
+## Outages of the ledger
+
+Attestations, [commit links](commit-link.md) and [push records](push.md) report
+what happened in a run, and their senders do not repeat them. When the ledger
+cannot be reached, returns a server error, does not answer within ten seconds or
+the shorter request timeout, or its answer cannot be read, the gateway keeps
+such a report in its memory and answers `202 Accepted` (why:DEC-0078). While it
+holds reports, new ones join them. It passes them on in the order of receipt.
+
+A `202` means that the ledger has not confirmed the report. The ledger can still
+refuse it, and the gateway gives it up when it reaches the maximum age or when
+the instance ends before the ledger is back. A sender treats `202` as success
+and does not repeat the request.
+
+On every such delivery the gateway adds two fields to the envelope and sends
+them unchanged on every attempt:
+
+- `received_at`, when it received the report, in RFC 3339 UTC;
+- `delivery_id`, the ID it returns in `X-Request-Id`, by which the ledger
+  recognizes a repeated delivery.
+
+Both are schema violations when a client supplies them. The other endpoints
+never answer `202`: their senders need the ledger's answer and can repeat.
 
 ## Address of the CI run
 
@@ -162,6 +188,6 @@ value supplied by the client is ignored.
 | `429` | `rate_limited` | The allowance is exhausted. |
 | `500` | `internal_error` | The gateway failed on its own. |
 | `502` | `ledger_unexpected_response` | The ledger answered with an unexpected status or an invalid receipt, or the answer could not be read. |
-| `503` | `ledger_unreachable` | The ledger could not be reached or returned a server error. |
+| `503` | `ledger_unreachable` | The ledger could not be reached or returned a server error, or a report did not fit into the buffer. |
 | `503` | `signing_keys_unavailable` | The GitHub OIDC signing keys could not be fetched. |
 | `504` | `ledger_timeout` | The connection or the ledger exchange exceeded its deadline. |

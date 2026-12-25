@@ -20,7 +20,7 @@ scope:
     client-supplied attribution.
   - >-
     Converts a valid attestation to the canonical ledger format and forwards
-    every valid submission once with the authenticated sender.
+    every valid submission with the authenticated sender.
   - >-
     Maps each rejection to its HTTP status code and names the cause of a
     refused credential for the log.
@@ -31,6 +31,8 @@ out_of_scope:
     owner: COMP-0004
   - description: Sending requests to the ledger and validating its responses.
     owner: COMP-0005
+  - description: Keeping reports while the ledger does not take them.
+    owner: COMP-0006
   - description: Process startup, request logging and request-wide limits.
     owner: COMP-0001
 must_not:
@@ -38,7 +40,7 @@ must_not:
     Forward a sender, owner, policy branch ref or authentication method that
     the client supplied.
   - >-
-    Persist, retry or forward a rejected submission.
+    Store a submission or forward a rejected one.
   - >-
     Keep an API key in plain text or compare one in variable time.
   - >-
@@ -54,6 +56,7 @@ depends_on:
   - COMP-0003
   - COMP-0004
   - COMP-0005
+  - COMP-0006
 requirements:
   - REQ-0005
   - REQ-0006

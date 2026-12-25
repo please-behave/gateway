@@ -6,7 +6,7 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use reqwest::{Client, RequestBuilder, Url};
+use reqwest::{Client, RequestBuilder, Url, header::CONTENT_TYPE};
 use tokio::time::{Instant, timeout_at};
 use tower_http::request_id::RequestId;
 
@@ -37,12 +37,6 @@ impl Ledger {
         Ok(Self { client, base })
     }
 
-    pub(crate) fn request(&self, receipt: &impl Receipt) -> RequestBuilder {
-        let mut endpoint = self.base.clone();
-        endpoint.set_path(receipt.path());
-        self.client.post(endpoint)
-    }
-
     pub(crate) async fn warn_unless_ready(&self) {
         let mut endpoint = self.base.clone();
         endpoint.set_path("/readyz");
@@ -59,15 +53,51 @@ impl Ledger {
     }
 
     pub(crate) async fn deliver(
-        request: RequestBuilder,
+        &self,
+        receipt: impl Receipt,
+        body: Vec<u8>,
         deadline: Instant,
         request_id: &RequestId,
-        receipt: impl Receipt,
-    ) -> Response {
-        let request = request.header("x-request-id", request_id.header_value().clone());
+    ) -> Answer {
+        let mut endpoint = self.base.clone();
+        endpoint.set_path(receipt.path());
+        let request = self
+            .client
+            .post(endpoint)
+            .header(CONTENT_TYPE, "application/json")
+            .header("x-request-id", request_id.header_value().clone())
+            .body(body);
         timeout_at(deadline, send(request, receipt))
             .await
-            .unwrap_or_else(|_| Reason::LedgerTimeout.into_response())
+            .unwrap_or_else(|_| Answer::unavailable(Reason::LedgerTimeout))
+    }
+}
+
+pub(crate) enum Answer {
+    Final(Response),
+    /// The ledger may take the same delivery later. It was not reached when no connection was
+    /// established.
+    Unavailable {
+        reason: Reason,
+        reached: bool,
+    },
+}
+
+impl Answer {
+    fn unavailable(reason: Reason) -> Self {
+        Self::Unavailable {
+            reason,
+            reached: true,
+        }
+    }
+}
+
+impl IntoResponse for Answer {
+    fn into_response(self) -> Response {
+        match self {
+            Self::Final(response) => response,
+            Self::Unavailable { reason, .. } => reason.into_response(),
+        }
     }
 }
 
@@ -80,38 +110,49 @@ pub(crate) trait Receipt {
     fn decode(self, status: StatusCode, body: &[u8]) -> Option<Response>;
 }
 
-async fn send<R: Receipt>(request: RequestBuilder, receipt: R) -> Response {
+async fn send<R: Receipt>(request: RequestBuilder, receipt: R) -> Answer {
     let response = match request.send().await {
         Ok(response) => response,
-        Err(error) if error.is_timeout() => return Reason::LedgerTimeout.into_response(),
-        Err(error) if error.is_connect() => return Reason::LedgerUnreachable.into_response(),
-        Err(_) => {
-            tracing::warn!("unreadable ledger response");
-            return Reason::LedgerUnexpectedResponse.into_response();
+        Err(error) if error.is_timeout() || error.is_connect() => {
+            return Answer::Unavailable {
+                reason: if error.is_timeout() {
+                    Reason::LedgerTimeout
+                } else {
+                    Reason::LedgerUnreachable
+                },
+                reached: !error.is_connect(),
+            };
         }
+        Err(_) => return unreadable(),
     };
     let status = response.status();
     if status.is_server_error() {
-        return Reason::LedgerUnreachable.into_response();
+        return Answer::unavailable(Reason::LedgerUnreachable);
     }
     if !receipt.accepts_status(status) {
         tracing::warn!(ledger_status = status.as_u16(), "unexpected ledger status");
-        return Reason::LedgerUnexpectedResponse.into_response();
+        return Answer::Final(Reason::LedgerUnexpectedResponse.into_response());
     }
 
     match read_receipt(response, receipt.max_bytes()).await {
         Ok(Some(body)) => match receipt.decode(status, &body) {
-            Some(response) => response,
+            Some(response) => Answer::Final(response),
             None => invalid_receipt::<R>(),
         },
-        Err(error) if error.is_timeout() => Reason::LedgerTimeout.into_response(),
-        _ => invalid_receipt::<R>(),
+        Ok(None) => invalid_receipt::<R>(),
+        Err(error) if error.is_timeout() => Answer::unavailable(Reason::LedgerTimeout),
+        Err(_) => unreadable(),
     }
 }
 
-fn invalid_receipt<R: Receipt>() -> Response {
+fn unreadable() -> Answer {
+    tracing::warn!("unreadable ledger response");
+    Answer::unavailable(Reason::LedgerUnexpectedResponse)
+}
+
+fn invalid_receipt<R: Receipt>() -> Answer {
     tracing::warn!("{}", R::INVALID_MESSAGE);
-    Reason::LedgerUnexpectedResponse.into_response()
+    Answer::Final(Reason::LedgerUnexpectedResponse.into_response())
 }
 
 async fn read_receipt(
@@ -128,13 +169,23 @@ async fn read_receipt(
     Ok(Some(body))
 }
 
-pub(crate) struct AttestationReceipt;
+/// The kinds of delivery that report what happened in a run.
+#[derive(Clone, Copy)]
+pub(crate) enum ReportReceipt {
+    Attestation,
+    CommitLink,
+    Push,
+}
 
-impl Receipt for AttestationReceipt {
+impl Receipt for ReportReceipt {
     const INVALID_MESSAGE: &'static str = "invalid ledger creation receipt";
 
     fn path(&self) -> &'static str {
-        "/v1/attestations"
+        match self {
+            Self::Attestation => "/v1/attestations",
+            Self::CommitLink => "/v1/commit-links",
+            Self::Push => "/v1/pushes",
+        }
     }
 
     fn max_bytes(&self) -> usize {
@@ -146,6 +197,9 @@ impl Receipt for AttestationReceipt {
     }
 
     fn decode(self, status: StatusCode, body: &[u8]) -> Option<Response> {
+        if !matches!(self, Self::Attestation) {
+            return body.is_empty().then(|| status.into_response());
+        }
         let Json(mut object) = Json::<BTreeMap<String, String>>::from_bytes(body).ok()?;
         let id = object.remove("id")?;
         (object.is_empty() && is_uuid_v7(&id))
@@ -153,10 +207,31 @@ impl Receipt for AttestationReceipt {
     }
 }
 
+/// The ledger answers `200` when it took the same delivery before.
+pub(crate) struct Repetition(pub(crate) ReportReceipt);
+
+impl Receipt for Repetition {
+    const INVALID_MESSAGE: &'static str = ReportReceipt::INVALID_MESSAGE;
+
+    fn path(&self) -> &'static str {
+        self.0.path()
+    }
+
+    fn max_bytes(&self) -> usize {
+        self.0.max_bytes()
+    }
+
+    fn accepts_status(&self, status: StatusCode) -> bool {
+        status == StatusCode::OK || self.0.accepts_status(status)
+    }
+
+    fn decode(self, status: StatusCode, body: &[u8]) -> Option<Response> {
+        self.0.decode(status, body)
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(crate) enum FactReceipt {
-    CommitLink,
-    Push,
     Release,
     Deployment,
 }
@@ -175,19 +250,11 @@ enum FactOutcomeKind {
     Conflict,
 }
 
-impl FactReceipt {
-    fn is_creation_only(self) -> bool {
-        matches!(self, Self::CommitLink | Self::Push)
-    }
-}
-
 impl Receipt for FactReceipt {
     const INVALID_MESSAGE: &'static str = "invalid ledger fact receipt";
 
     fn path(&self) -> &'static str {
         match self {
-            Self::CommitLink => "/v1/commit-links",
-            Self::Push => "/v1/pushes",
             Self::Release => "/v1/facts/releases",
             Self::Deployment => "/v1/facts/deployments",
         }
@@ -199,8 +266,7 @@ impl Receipt for FactReceipt {
 
     fn accepts_status(&self, status: StatusCode) -> bool {
         match status {
-            StatusCode::CREATED => true,
-            StatusCode::OK => !self.is_creation_only(),
+            StatusCode::CREATED | StatusCode::OK => true,
             StatusCode::CONFLICT => matches!(self, Self::Release),
             StatusCode::BAD_REQUEST => matches!(self, Self::Deployment),
             _ => false,
@@ -208,11 +274,10 @@ impl Receipt for FactReceipt {
     }
 
     fn decode(self, status: StatusCode, body: &[u8]) -> Option<Response> {
-        if self.is_creation_only() || status == StatusCode::BAD_REQUEST {
-            return body.is_empty().then(|| match status {
-                StatusCode::BAD_REQUEST => Reason::TargetUnregistered.into_response(),
-                _ => status.into_response(),
-            });
+        if status == StatusCode::BAD_REQUEST {
+            return body
+                .is_empty()
+                .then(|| Reason::TargetUnregistered.into_response());
         }
         let receipt: FactOutcome = serde_json::from_slice(body).ok()?;
         let expected = match receipt.outcome {

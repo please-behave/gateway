@@ -18,6 +18,8 @@ contracts:
       - REQ-0013
       - REQ-0019
       - REQ-0022
+      - REQ-0031
+      - REQ-0032
   - id: CON-0002
     name: Submit rule registrations
     document: rule-registration.md
@@ -105,6 +107,8 @@ contracts:
       - REQ-0013
       - REQ-0021
       - REQ-0022
+      - REQ-0031
+      - REQ-0032
   - id: CON-0008
     name: Submit policy registrations
     document: policy-registration.md
@@ -133,3 +137,5 @@ contracts:
       - REQ-0013
       - REQ-0022
       - REQ-0026
+      - REQ-0031
+      - REQ-0032

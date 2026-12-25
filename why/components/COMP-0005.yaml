@@ -5,8 +5,8 @@ purpose: >-
   responses for the sender.
 scope:
   - >-
-    Sends one JSON request to the configured ledger endpoint without retrying
-    or following redirects, with the request ID of the inbound request as
+    Sends one JSON request to the configured ledger endpoint without following
+    redirects, with the request ID of the inbound request as
     X-Request-Id.
   - >-
     Bounds connection establishment and the whole exchange, including the
@@ -17,6 +17,9 @@ scope:
   - >-
     Validates the ledger's receipt before relaying it.
   - >-
+    Distinguishes an answer of the ledger from a failure after which the same
+    delivery may succeed later.
+  - >-
     Holds the one table of reason codes and sends the reason of a rejection
     in the X-Reason response header, except for status 401.
   - >-
@@ -25,11 +28,13 @@ scope:
 out_of_scope:
   - description: Building the submission and deciding what is forwarded.
     owner: COMP-0002
+  - description: Repeating a delivery.
+    owner: COMP-0006
   - description: Validating registration outcomes.
     owner: COMP-0004
 must_not:
   - >-
-    Retry a request or follow a redirect.
+    Repeat a request by itself or follow a redirect.
   - >-
     Log a submitted document or a ledger response body.
   - >-

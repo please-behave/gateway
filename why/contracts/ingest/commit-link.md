@@ -17,12 +17,14 @@ the verified sender returns an empty `403 Forbidden`. For an API key the
 repository is self-asserted and the sender is the key label.
 
 The gateway sends one JSON object to the ledger's `POST /v1/commit-links`
-with `repository`, `commit`, `run_ids` and the authenticated `sender`.
+with `repository`, `commit`, `run_ids`, the authenticated `sender`,
+`received_at` and `delivery_id` (see [Outages of the ledger](attestation.md#outages-of-the-ledger)).
 It preserves the commit ID and the order and values of the run IDs.
 
 | Status | Meaning |
 | --- | --- |
 | `201 Created` | The ledger confirmed creation with an empty body. |
-| `503 Service Unavailable` | The ledger could not be reached or returned a server error. |
-| `504 Gateway Timeout` | The connection or ledger exchange exceeded its deadline. |
+| `202 Accepted` | The gateway accepted the link and passes it on to the ledger later, with an empty body. See [Outages of the ledger](attestation.md#outages-of-the-ledger). |
+| `503 Service Unavailable` | The ledger does not take the link at the moment, and the buffer is full or turned off. |
+| `504 Gateway Timeout` | The buffer is turned off, and the connection or ledger exchange exceeded its deadline. |
 | `502 Bad Gateway` | The ledger returned an unexpected status or a nonempty creation response. |

@@ -16,7 +16,7 @@ description: >-
 rationale: Senders need the registry's decision on each submitted rule or Rule Set version.
 decisions:
   - DEC-0001
-  - DEC-0002
+  - DEC-0009
   - DEC-0008
   - why:DEC-0040
   - why:DEC-0041

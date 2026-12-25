@@ -19,6 +19,7 @@ use axum::{
     routing::post,
 };
 use rand::{TryRng, rngs::SysRng};
+use serde_json::json;
 use sha2::{Digest, Sha256};
 use subtle::{ConditionallySelectable, ConstantTimeEq};
 use tokio::time::{Instant as Deadline, timeout_at};
@@ -26,13 +27,14 @@ use tower_http::{limit::RequestBodyLimitLayer, request_id::RequestId};
 
 use crate::{
     Config,
+    buffer::{Buffer, BufferLimits, Delivery},
     github_oidc::{self, GitHubOidc, GitHubOidcConfig},
-    ledger::{AttestationReceipt, FactReceipt, Ledger, MAX_LEDGER_BODY_BYTES, Receipt},
+    ledger::{FactReceipt, MAX_LEDGER_BODY_BYTES, Receipt, ReportReceipt},
     optional,
     policy_registration::{self, PolicyLimits},
     positive,
     reason::Reason,
-    registration::{RegistrationKind, RegistrationReceipt, StrictJson},
+    registration::{RegistrationKind, StrictJson, encode_envelope},
 };
 
 const SCHEMA: &[u8] = include_bytes!("../why/contracts/ingest/attestation.schema.json");
@@ -51,6 +53,7 @@ pub struct IngestConfig {
     github_oidc: Option<GitHubOidcConfig>,
     requests_per_minute: usize,
     pub(crate) policy_limits: PolicyLimits,
+    pub(crate) buffer_limits: BufferLimits,
 }
 
 impl Default for IngestConfig {
@@ -60,6 +63,7 @@ impl Default for IngestConfig {
             github_oidc: None,
             requests_per_minute: DEFAULT_REQUESTS_PER_MINUTE,
             policy_limits: PolicyLimits::default(),
+            buffer_limits: BufferLimits::default(),
         }
     }
 }
@@ -72,6 +76,7 @@ impl fmt::Debug for IngestConfig {
             .field("github_oidc_enabled", &self.github_oidc.is_some())
             .field("requests_per_minute", &self.requests_per_minute)
             .field("policy_limits", &self.policy_limits)
+            .field("buffer_limits", &self.buffer_limits)
             .finish()
     }
 }
@@ -91,6 +96,7 @@ impl IngestConfig {
             github_oidc: GitHubOidcConfig::from_env()?,
             requests_per_minute,
             policy_limits: PolicyLimits::from_env()?,
+            buffer_limits: BufferLimits::from_env()?,
         })
     }
 
@@ -196,7 +202,7 @@ struct Ingest {
     policy_limits: PolicyLimits,
     release_validator: jsonschema::Validator,
     deployment_validator: jsonschema::Validator,
-    ledger: Ledger,
+    buffer: Arc<Buffer>,
     request_timeout: Duration,
 }
 
@@ -227,6 +233,11 @@ impl Admitted {
 
     fn required_repository(&self) -> Option<&str> {
         self.github_oidc.then_some(&self.sender)
+    }
+
+    fn owns(&self, document: &serde_json::Value) -> bool {
+        self.required_repository()
+            .is_none_or(|repository| document["repository"].as_str() == Some(repository))
     }
 }
 
@@ -320,7 +331,7 @@ fn bearer_key(headers: &HeaderMap) -> Result<&str, Reason> {
 
 pub(crate) fn routes(
     config: &Config,
-    ledger: Ledger,
+    buffer: &Arc<Buffer>,
     github_oidc: Option<GitHubOidc>,
 ) -> Result<Router> {
     let validator = bundled_validator(SCHEMA, "attestation")?;
@@ -350,7 +361,7 @@ pub(crate) fn routes(
         policy_limits: config.ingest.policy_limits.clone(),
         release_validator,
         deployment_validator,
-        ledger,
+        buffer: Arc::clone(buffer),
         request_timeout: config.request_timeout,
     });
 
@@ -387,30 +398,22 @@ pub(crate) fn routes(
             )),
     );
 
-    for (receipt, admission, body_limit) in [
-        (
-            FactReceipt::CommitLink,
-            ingest_admission.clone(),
-            config.max_body_bytes,
-        ),
-        (
-            FactReceipt::Push,
-            ingest_admission.clone(),
-            config.max_body_bytes,
-        ),
-        (
-            FactReceipt::Release,
-            oidc_admission.clone(),
-            ledger_body_limit,
-        ),
-        (FactReceipt::Deployment, oidc_admission, ledger_body_limit),
-    ] {
+    for receipt in [ReportReceipt::CommitLink, ReportReceipt::Push] {
+        router = router.route(
+            receipt.path(),
+            post(record_commits)
+                .route_layer(axum::Extension(receipt))
+                .route_layer(RequestBodyLimitLayer::new(config.max_body_bytes))
+                .route_layer(ingest_admission.clone()),
+        );
+    }
+    for receipt in [FactReceipt::Release, FactReceipt::Deployment] {
         router = router.route(
             receipt.path(),
             post(record_fact)
                 .route_layer(axum::Extension(receipt))
-                .route_layer(RequestBodyLimitLayer::new(body_limit))
-                .route_layer(admission),
+                .route_layer(RequestBodyLimitLayer::new(ledger_body_limit))
+                .route_layer(oidc_admission.clone()),
         );
     }
     Ok(router.with_state(state))
@@ -572,16 +575,35 @@ async fn attest(
         return Reason::RequestTimeout.into_response();
     }
 
-    let mut envelope = std::collections::BTreeMap::from([
-        ("sender", admitted.sender.to_string().into()),
-        ("auth_method", admitted.auth_method().into()),
-        ("attestation", attestation),
-    ]);
+    let mut envelope = json!({
+        "sender": admitted.sender.as_ref(),
+        "auth_method": admitted.auth_method(),
+        "attestation": attestation,
+    });
     if let Some(ci_run_url) = &admitted.ci_run_url {
-        envelope.insert("ci_run_url", ci_run_url.as_ref().into());
+        envelope["ci_run_url"] = ci_run_url.as_ref().into();
     }
-    let request = state.ledger.request(&AttestationReceipt).json(&envelope);
-    Ledger::deliver(request, admitted.deadline, &request_id, AttestationReceipt).await
+    deliver_report(
+        &state,
+        &admitted,
+        request_id,
+        ReportReceipt::Attestation,
+        envelope,
+    )
+    .await
+}
+
+async fn deliver_report(
+    state: &Ingest,
+    admitted: &Admitted,
+    request_id: RequestId,
+    receipt: ReportReceipt,
+    envelope: serde_json::Value,
+) -> Response {
+    match Delivery::new(receipt, envelope, request_id) {
+        Ok(delivery) => state.buffer.deliver(delivery, admitted.deadline).await,
+        Err(reason) => reason.into_response(),
+    }
 }
 
 fn normalize_repository(mut document: serde_json::Value) -> Option<serde_json::Value> {
@@ -615,7 +637,7 @@ async fn register(
         Ok(envelope) => envelope,
         Err(reason) => return reason.into_response(),
     };
-    deliver_registration(&state.ledger, request_id, admitted.deadline, body, receipt).await
+    deliver_once(&state, request_id, admitted.deadline, body, receipt).await
 }
 
 async fn register_policies(
@@ -641,25 +663,58 @@ async fn register_policies(
         Ok(envelope) => envelope,
         Err(reason) => return reason.into_response(),
     };
-    deliver_registration(&state.ledger, request_id, admitted.deadline, body, receipt).await
+    deliver_once(&state, request_id, admitted.deadline, body, receipt).await
 }
 
-async fn deliver_registration(
-    ledger: &Ledger,
+async fn deliver_once(
+    state: &Ingest,
     request_id: RequestId,
     deadline: Deadline,
     body: Vec<u8>,
-    receipt: RegistrationReceipt,
+    receipt: impl Receipt,
 ) -> Response {
     if Deadline::now() >= deadline {
         return Reason::RequestTimeout.into_response();
     }
+    state
+        .buffer
+        .ledger()
+        .deliver(receipt, body, deadline, &request_id)
+        .await
+        .into_response()
+}
 
-    let request = ledger
-        .request(&receipt)
-        .header(axum::http::header::CONTENT_TYPE, "application/json")
-        .body(body);
-    Ledger::deliver(request, deadline, &request_id, receipt).await
+async fn record_commits(
+    State(state): State<Arc<Ingest>>,
+    axum::Extension(admitted): axum::Extension<Admitted>,
+    axum::Extension(request_id): axum::Extension<RequestId>,
+    axum::Extension(receipt): axum::Extension<ReportReceipt>,
+    request: Request,
+) -> Response {
+    let validator = match receipt {
+        ReportReceipt::Attestation => &state.validator,
+        ReportReceipt::CommitLink => &state.commit_link_validator,
+        ReportReceipt::Push => &state.push_validator,
+    };
+    let record = match read_document(request, admitted.deadline, validator).await {
+        Ok(record) => record,
+        Err(reason) => return reason.into_response(),
+    };
+    if run_id_count(&record) > MAX_PUSH_RUN_IDS {
+        return Reason::InvalidDocument.into_response();
+    }
+    let Some(mut record) = normalize_repository(record) else {
+        return Reason::InvalidDocument.into_response();
+    };
+    if !admitted.owns(&record) {
+        return Reason::RepositoryMismatch.into_response();
+    }
+    if Deadline::now() >= admitted.deadline {
+        return Reason::RequestTimeout.into_response();
+    }
+
+    record["sender"] = admitted.sender.as_ref().into();
+    deliver_report(&state, &admitted, request_id, receipt, record).await
 }
 
 async fn record_fact(
@@ -669,49 +724,38 @@ async fn record_fact(
     axum::Extension(receipt): axum::Extension<FactReceipt>,
     request: Request,
 ) -> Response {
-    let bytes = match read_body(request, admitted.deadline).await {
-        Ok(bytes) => bytes,
-        Err(reason) => return reason.into_response(),
-    };
-    let Ok(StrictJson(mut fact)) = serde_json::from_slice(&bytes) else {
-        return Reason::InvalidJson.into_response();
-    };
     let validator = match receipt {
-        FactReceipt::CommitLink => &state.commit_link_validator,
-        FactReceipt::Push => &state.push_validator,
         FactReceipt::Release => &state.release_validator,
         FactReceipt::Deployment => &state.deployment_validator,
     };
-    if !validator.is_valid(&fact) {
-        return Reason::InvalidDocument.into_response();
-    }
-    if matches!(receipt, FactReceipt::Push) && run_id_count(&fact) > MAX_PUSH_RUN_IDS {
-        return Reason::InvalidDocument.into_response();
-    }
-    if matches!(receipt, FactReceipt::CommitLink | FactReceipt::Push) {
-        let Some(normalized) = normalize_repository(fact) else {
-            return Reason::InvalidDocument.into_response();
-        };
-        fact = normalized;
-    }
-    if matches!(
-        receipt,
-        FactReceipt::CommitLink | FactReceipt::Push | FactReceipt::Release
-    ) && let Some(repository) = admitted.required_repository()
-        && fact["repository"].as_str() != Some(repository)
-    {
+    let mut fact = match read_document(request, admitted.deadline, validator).await {
+        Ok(fact) => fact,
+        Err(reason) => return reason.into_response(),
+    };
+    if matches!(receipt, FactReceipt::Release) && !admitted.owns(&fact) {
         return Reason::RepositoryMismatch.into_response();
-    }
-    if Deadline::now() >= admitted.deadline {
-        return Reason::RequestTimeout.into_response();
     }
 
     fact["sender"] = admitted.sender.as_ref().into();
-    if matches!(receipt, FactReceipt::Release | FactReceipt::Deployment) {
-        fact["auth_method"] = admitted.auth_method().into();
+    fact["auth_method"] = admitted.auth_method().into();
+    match encode_envelope(&fact) {
+        Ok(body) => deliver_once(&state, request_id, admitted.deadline, body, receipt).await,
+        Err(reason) => reason.into_response(),
     }
-    let request = state.ledger.request(&receipt).json(&fact);
-    Ledger::deliver(request, admitted.deadline, &request_id, receipt).await
+}
+
+async fn read_document(
+    request: Request,
+    deadline: Deadline,
+    validator: &jsonschema::Validator,
+) -> Result<serde_json::Value, Reason> {
+    let bytes = read_body(request, deadline).await?;
+    let StrictJson(document) = serde_json::from_slice(&bytes).map_err(|_| Reason::InvalidJson)?;
+    if validator.is_valid(&document) {
+        Ok(document)
+    } else {
+        Err(Reason::InvalidDocument)
+    }
 }
 
 fn run_id_count(push: &serde_json::Value) -> usize {

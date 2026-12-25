@@ -1,10 +1,10 @@
-//! @verifies REQ-0002, REQ-0003, REQ-0006, REQ-0010, REQ-0011, REQ-0012, REQ-0013, REQ-0014, REQ-0015, REQ-0016, REQ-0017, REQ-0018, REQ-0021, REQ-0022, REQ-0023, REQ-0026
+//! @verifies REQ-0002, REQ-0003, REQ-0006, REQ-0010, REQ-0011, REQ-0012, REQ-0013, REQ-0014, REQ-0015, REQ-0016, REQ-0017, REQ-0018, REQ-0021, REQ-0022, REQ-0023, REQ-0026, REQ-0031
 
 use super::{
     ATTESTATIONS, INVALID, REPOSITORY, Server, SigningFixture, claims, ingest_config, key_endpoint,
     verifier,
 };
-use crate::{Config, IngestConfig, gateway_routes, ledger::Ledger};
+use crate::{Config, IngestConfig, buffer::Buffer, gateway_routes};
 use axum::{
     extract::Request,
     middleware::{self, Next},
@@ -18,6 +18,8 @@ use std::{
 };
 use tracing::instrument::WithSubscriber;
 
+#[path = "../support/delivery.rs"]
+mod delivery;
 #[path = "../support/ingest.rs"]
 pub(super) mod fixtures;
 #[path = "policy.rs"]
@@ -25,6 +27,7 @@ mod policy;
 #[path = "../support/request.rs"]
 mod raw;
 use super::unreachable::UNREACHABLE;
+use delivery::delivered;
 use fixtures::{LedgerStub, STALLED_TIMEOUT_MS, expect_status};
 use raw::request;
 
@@ -99,7 +102,7 @@ async fn start_gateway_with_config(
             .with_writer(move || writer.clone())
             .finish(),
     );
-    let router = gateway_routes(&config, Ledger::new(&config).unwrap(), Some(oidc))
+    let router = gateway_routes(&config, &Buffer::new(&config).unwrap(), Some(oidc))
         .unwrap()
         .layer(middleware::from_fn(move |request: Request, next: Next| {
             next.run(request).with_subscriber(subscriber.clone())
@@ -408,7 +411,7 @@ async fn forwards_the_optional_context_of_an_oidc_attestation_unchanged() {
     );
     let (_, body) = ledger.requests.try_recv().unwrap();
     assert_eq!(
-        serde_json::from_slice::<Value>(&body).unwrap(),
+        delivered(&body),
         json!({"sender": REPOSITORY, "auth_method": "github_oidc", "attestation": attestation})
     );
 }
@@ -427,7 +430,7 @@ async fn forwarded_envelope(token: &str, body: &str) -> Value {
     let gateway = start_gateway(2, 4096, 1000, ledger.address).await;
     expect_status(&submit(&gateway, Some(token), "", body), 201);
     let (_, forwarded) = ledger.requests.try_recv().unwrap();
-    serde_json::from_slice(&forwarded).unwrap()
+    delivered(&forwarded)
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -505,7 +508,7 @@ async fn commit_links_require_the_normalized_oidc_repository() {
     let (_, body) = ledger.requests.try_recv().unwrap();
     link["repository"] = json!(REPOSITORY);
     link["sender"] = json!(REPOSITORY);
-    assert_eq!(serde_json::from_slice::<Value>(&body).unwrap(), link);
+    assert_eq!(delivered(&body), link);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -545,7 +548,7 @@ async fn push_records_require_the_normalized_oidc_repository() {
     let (_, body) = ledger.requests.try_recv().unwrap();
     record["repository"] = json!(REPOSITORY);
     record["sender"] = json!(REPOSITORY);
-    assert_eq!(serde_json::from_slice::<Value>(&body).unwrap(), record);
+    assert_eq!(delivered(&body), record);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1327,6 +1330,25 @@ async fn reports_the_reasons_of_oidc_rejections_and_relayed_ledger_verdicts() {
         fixtures::header(&conflict, "x-reason"),
         Some("release_conflict")
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn keeps_only_reports_while_the_ledger_is_unreachable() {
+    let gateway = start_gateway(5, 4096, 1000, UNREACHABLE).await;
+    let token = Some(gateway.token.as_str());
+    expect_status(&submit(&gateway, token, "", VALID), 202);
+    for (path, body) in [
+        (RELEASE_PATH, RELEASE.to_owned()),
+        (DEPLOYMENT_PATH, DEPLOYMENT.to_owned()),
+        (TARGETS_PATH, TARGETS.to_owned()),
+        (REGISTRATION_PATH, registration().to_string()),
+    ] {
+        fixtures::expect_reason(
+            &post(&gateway, path, token, "", &body),
+            503,
+            "ledger_unreachable",
+        );
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

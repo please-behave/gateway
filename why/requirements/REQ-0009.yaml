@@ -3,8 +3,10 @@ name: Report ledger outcomes to the sender
 area: attestations
 description: >-
   The gateway must return 201 with the ledger's attestation identifier after
-  confirmed creation, 503 when the ledger is unreachable or returns a server
-  error, 504 for a ledger timeout, and 502 for any unexpected ledger response.
+  confirmed creation and 502 for any unexpected ledger response. When the ledger
+  is unreachable, returns a server error or does not answer in time, it must
+  answer as the buffering of reports defines, and without the buffer return 503
+  for an unreachable ledger or a server error and 504 for a timeout.
   For 502 responses it must log the failure without logging the document or
   the ledger response body.
 rationale: Senders and operators need to distinguish confirmed creation, service outages, timeouts and contract mismatches.

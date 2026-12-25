@@ -5,7 +5,7 @@ description: >-
   The gateway must admit push records from API keys and GitHub OIDC under the
   shared ingest limits and validate them against the public ingest contract,
   including the bounds on reference updates, commits and run IDs. It must
-  forward each authorized record once with a lowercase repository and the
+  forward each authorized record with a lowercase repository and the
   authenticated sender, preserve its object IDs and the order and values of
   its reference updates, commits and run IDs, and return creation only when
   the ledger confirms it as specified in the contract. The commit link
@@ -15,3 +15,4 @@ rationale: >-
   attestations to link the Git-hook runs of the commits a pre-push sends out.
 decisions:
   - why:DEC-0068
+  - why:DEC-0078

@@ -1,0 +1,17 @@
+id: DEC-0009
+name: Gateway instances share no state and hold reports only in memory
+context: >-
+  Instances must scale and be replaced without coordination, while why:DEC-0078
+  asks the gateway to bridge short outages of the ledger.
+decision: >-
+  Gateway instances share no state and store nothing on disk or in a database.
+  Rate limits and signing keys live only in the memory of one instance. So do
+  the attestations, commit links and push records that the ledger does not take
+  at the moment, limited in size and age. The ledger recognizes a repeated
+  delivery, so an instance needs no record of what it passed on.
+rationale: >-
+  Instances stay replaceable and need no volume, while the ledger owns durable
+  history. The price is that an instance that ends during an outage loses what
+  it holds, which why:DEC-0078 accepts.
+supersedes:
+  - DEC-0002

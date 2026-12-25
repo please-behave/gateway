@@ -1,5 +1,7 @@
 //! @verifies REQ-0003, REQ-0004, REQ-0022, REQ-0023, REQ-0030
 
+#[path = "support/failed_start.rs"]
+mod failed_start;
 #[path = "support/ingest.rs"]
 mod fixtures;
 #[path = "support/free_port.rs"]
@@ -14,6 +16,7 @@ use std::{
     time::Duration,
 };
 
+use failed_start::assert_failed_start;
 use fixtures::{LedgerStub, STALLED_TIMEOUT_MS, expect_reason, expect_status, header, post};
 use free_port::unused_address;
 use serde_json::Value;
@@ -33,6 +36,7 @@ fn start(allowance: usize, body_limit: usize, timeout_ms: usize, ledger: SocketA
                 "GATEWAY_API_KEYS",
                 format!("build:{}", fixtures::hex(&Sha256::digest(KEY.as_bytes()))),
             )
+            .env("GATEWAY_BUFFER_MAX_BYTES", "0")
             .env("GATEWAY_RATE_LIMIT_PER_MINUTE", allowance.to_string());
     })
 }
@@ -232,10 +236,15 @@ fn logs_no_credential_document_or_ledger_response() {
 #[test]
 fn filters_the_log_by_gateway_log() {
     let address = unused_address();
-    let ledger = LedgerStub::reply(201, RECEIPT);
+    let ledger = LedgerStub::reply(500, "");
     let mut child = support::command(env!("CARGO_BIN_EXE_gateway"))
         .env("GATEWAY_BIND_ADDR", address.to_string())
         .env("GATEWAY_LEDGER_URL", format!("http://{}", ledger.address))
+        .env(
+            "GATEWAY_API_KEYS",
+            format!("build:{}", fixtures::hex(&Sha256::digest(KEY.as_bytes()))),
+        )
+        .env("GATEWAY_BUFFER_MAX_BYTES", "0")
         .env("GATEWAY_LOG", "warn")
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
@@ -257,6 +266,8 @@ fn filters_the_log_by_gateway_log() {
         ),
         404,
     );
+    let failed = post(address, ATTESTATIONS, Some(KEY), "", VALID);
+    expect_reason(&failed, 503, "ledger_unreachable");
     child.kill().expect("stop gateway");
     let mut logs = String::new();
     child
@@ -267,7 +278,12 @@ fn filters_the_log_by_gateway_log() {
         .expect("read gateway logs");
     child.wait().expect("wait for gateway");
 
-    assert_eq!(logs, "");
+    assert_completed(&logs, 503, "WARN", Some("ledger_unreachable"));
+    assert_eq!(logs.lines().count(), 1, "{logs}");
+    assert_eq!(
+        completed_lines(&logs)[0]["span"]["request_id"],
+        header(&failed, "x-request-id").unwrap()
+    );
 }
 
 #[test]
@@ -279,7 +295,7 @@ fn refuses_to_start_with_an_invalid_log_filter() {
         .output()
         .expect("run gateway");
 
-    support::assert_failed_start(&output, "GATEWAY_LOG");
+    assert_failed_start(&output, "GATEWAY_LOG");
 }
 
 fn completed_lines(logs: &str) -> Vec<Value> {

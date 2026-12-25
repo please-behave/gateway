@@ -23,6 +23,10 @@ The gateway is configured through environment variables. An optional variable th
 | `GATEWAY_GITHUB_OIDC_REPOSITORIES` | no | empty | Comma-separated GitHub OIDC allowlist of `<owner>/<name>` and `<owner>/*` entries, matched case-insensitively. The wildcard covers all repositories of the organization or personal account. An empty or absent value disables GitHub OIDC. |
 | `GATEWAY_GITHUB_OIDC_AUDIENCE` | with GitHub OIDC | — | Expected audience in the GitHub Actions token, compared exactly. |
 | `GATEWAY_RATE_LIMIT_PER_MINUTE` | no | `60` | Positive request allowance per API key or GitHub OIDC repository and gateway instance, shared across public ingest. Each 60-second window starts with the first request for that identity or with the first request after the previous window expires. |
+| `GATEWAY_BUFFER_MAX_BYTES` | no | `67108864` | Maximum total size in bytes of the reports the gateway holds during an outage of the ledger. `0` turns the buffer off. |
+| `GATEWAY_BUFFER_MAX_AGE_SECONDS` | no | `3600` | Time from 1 to 43200 seconds after which the gateway gives up a held report. |
+
+The gateway requires a ledger of version 3.7.0 or later.
 
 The gateway writes structured JSON logs to standard error, one line per request with its route, status, duration and, for every status other than 2xx, a reason. Successful health and readiness checks are not logged. For each request it generates an ID, returns it in the `X-Request-Id` response header, writes it as `span.request_id` on every line of the request and sends it to the ledger in `X-Request-Id`. Every response other than 2xx except 401 carries its reason in the `X-Reason` header ([codes](why/contracts/ingest/attestation.md#reasons-for-rejections)). The logs omit credentials, submitted documents and ledger response bodies.
 
@@ -61,6 +65,20 @@ The gateway lowercases the repository in every attestation, commit link and push
 Policy registrations require GitHub OIDC with a verified Git branch ref. Each policy source must equal the verified repository.
 
 See the public ingest contracts for [attestations](why/contracts/ingest/attestation.md), [commit links](why/contracts/ingest/commit-link.md), [push records](why/contracts/ingest/push.md), [rule registrations](why/contracts/ingest/rule-registration.md), [Rule Set registrations](why/contracts/ingest/rule-set-registration.md), [policy registrations](why/contracts/ingest/policy-registration.md), [deployment target registrations](why/contracts/ingest/target-registration.md), [release facts](why/contracts/ingest/release-fact.md), and [deployment facts](why/contracts/ingest/deployment-fact.md).
+
+## Outages of the ledger
+
+When the ledger does not take an attestation, commit link or push record at the moment, the gateway holds it in memory, answers `202 Accepted` and passes it on once the ledger is back ([contract](why/contracts/ingest/attestation.md#outages-of-the-ledger)). Registrations, release facts and deployment facts still fail with `503` or `504`, because their senders need the answer of the ledger.
+
+Each instance holds its own reports. When it receives SIGTERM, it finishes the open requests and then tries for at most five seconds to pass on what it holds. Whatever is left is lost, as after a crash, so update the ledger and the gateway one after the other.
+
+The gateway logs the warning `buffering began` with the reason and, once it holds nothing more, the line `buffering ended` with the number of reports in `passed_on`. Each report it gives up is logged as the warning `delivery lost` with the ID of its request and one of these reasons:
+
+| Code | Case |
+| --- | --- |
+| `delivery_expired` | The report reached `GATEWAY_BUFFER_MAX_AGE_SECONDS`. |
+| `delivery_refused` | The ledger refused the report or gave an unexpected answer. |
+| `gateway_stopped` | The gateway ended before the ledger took the report. |
 
 ## Development
 

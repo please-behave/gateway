@@ -1,0 +1,18 @@
+id: REQ-0031
+name: Keep reports while the ledger does not take them
+area: delivery
+description: >-
+  When the ledger cannot be reached, returns a server error, does not answer in
+  time or its answer cannot be read, the gateway must keep a validated
+  attestation, commit link or push record in memory and answer 202 with an
+  empty body. While it holds such reports, new ones must join them instead of
+  being sent directly. The buffer must be limited by a configurable size, which
+  zero turns off. A report that does not fit must be answered with 503 and the
+  reason ledger_unreachable. Registrations, releases and deployments must not
+  be kept.
+rationale: >-
+  Git hooks and CI runs deliver a report once, so a short outage of the ledger
+  must not leave a gap in the evidence.
+decisions:
+  - DEC-0009
+  - why:DEC-0078

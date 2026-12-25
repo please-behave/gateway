@@ -10,5 +10,5 @@ rationale: >-
   CI workflows need to distinguish targets accepted by the ledger from
   delivery failures while the ledger owns registration state.
 decisions:
-  - DEC-0002
+  - DEC-0009
   - why:DEC-0060

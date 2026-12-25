@@ -6,8 +6,11 @@ description: >-
   configured request timeout, whichever is shorter. The configured request
   deadline must cover request processing and the entire ledger exchange,
   including reading the creation receipt. Expiry before forwarding returns
-  408. A connection timeout or expiry during forwarding returns 504.
+  408. A connection timeout or expiry during forwarding returns 504. For a
+  report that the gateway can keep, the ledger must answer within ten seconds
+  or the configured request timeout, whichever is shorter, so that the sender
+  learns that it was kept before giving up.
 rationale: A slow ledger must not hold gateway capacity indefinitely.
 decisions:
   - DEC-0001
-  - DEC-0002
+  - DEC-0009

@@ -6,7 +6,7 @@ use axum::{
 const X_REASON: HeaderName = HeaderName::from_static("x-reason");
 
 /// Every case in which the gateway itself answers with a status other than 2xx.
-/// This is the one table of reason codes.
+/// Together with [`Loss`] this is the one table of reason codes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Reason {
     InvalidJson,
@@ -144,6 +144,24 @@ impl Reason {
     }
 }
 
+/// Every case in which the gateway gives up a delivery that it answered with `202`.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Loss {
+    Expired,
+    Refused,
+    GatewayStopped,
+}
+
+impl Loss {
+    pub(crate) fn code(self) -> &'static str {
+        match self {
+            Self::Expired => "delivery_expired",
+            Self::Refused => "delivery_refused",
+            Self::GatewayStopped => "gateway_stopped",
+        }
+    }
+}
+
 impl IntoResponse for Reason {
     fn into_response(self) -> Response {
         let mut response = self.status().into_response();
@@ -197,15 +215,17 @@ mod tests {
     #[test]
     fn codes_are_unique_identifiers_and_responses_carry_them_except_for_401() {
         let mut codes = BTreeSet::new();
-        for reason in ALL {
-            let code = reason.code();
+        let losses = [Loss::Expired, Loss::Refused, Loss::GatewayStopped].map(Loss::code);
+        for code in ALL.map(Reason::code).into_iter().chain(losses) {
             assert!(codes.insert(code), "{code} is reused");
             assert!(code.len() <= 64 && code.starts_with(|first: char| first.is_ascii_lowercase()));
             assert!(
                 code.bytes()
                     .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
             );
-
+        }
+        for reason in ALL {
+            let code = reason.code();
             let response = reason.into_response();
             assert_eq!(response.status(), reason.status());
             let header = response.headers().get(&X_REASON);

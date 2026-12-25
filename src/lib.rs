@@ -1,6 +1,8 @@
 use std::{
     env,
     net::SocketAddr,
+    ops::RangeInclusive,
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -22,6 +24,7 @@ use tower_http::{
 use tracing::Instrument;
 use tracing_subscriber::EnvFilter;
 
+mod buffer;
 mod github_oidc;
 mod healthcheck;
 mod ingest;
@@ -33,6 +36,7 @@ mod registration;
 pub use healthcheck::healthcheck;
 pub use ingest::{IngestConfig, keygen};
 
+use buffer::Buffer;
 use reason::Reason;
 
 const DEFAULT_BIND_ADDR: &str = "0.0.0.0:8080";
@@ -77,14 +81,16 @@ fn bind_addr() -> Result<SocketAddr> {
 }
 
 pub fn app(config: &Config) -> Result<Router> {
-    let ledger = ledger::Ledger::new(config)?;
-    let github_oidc = config.ingest.github_oidc()?;
-    gateway_routes(config, ledger, github_oidc)
+    routes(config, &Buffer::new(config)?)
+}
+
+fn routes(config: &Config, buffer: &Arc<Buffer>) -> Result<Router> {
+    gateway_routes(config, buffer, config.ingest.github_oidc()?)
 }
 
 fn gateway_routes(
     config: &Config,
-    ledger: ledger::Ledger,
+    buffer: &Arc<Buffer>,
     github_oidc: Option<github_oidc::GitHubOidc>,
 ) -> Result<Router> {
     let health_routes = PROBE_ROUTES
@@ -96,7 +102,7 @@ fn gateway_routes(
         .layer(request_timeout(config));
     Ok(log_requests(health_routes.merge(ingest::routes(
         config,
-        ledger,
+        buffer,
         github_oidc,
     )?)))
 }
@@ -122,8 +128,8 @@ fn log_requests(router: Router) -> Router {
 pub async fn run() -> Result<()> {
     init_logging()?;
     let config = Config::from_env()?;
-    let app = app(&config)?;
-    let ledger = ledger::Ledger::new(&config)?;
+    let buffer = Buffer::new(&config)?;
+    let app = routes(&config, &buffer)?;
     #[cfg(unix)]
     let terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
         .context("failed to register the gateway shutdown signal")?;
@@ -134,14 +140,17 @@ pub async fn run() -> Result<()> {
         .local_addr()
         .context("failed to read gateway address")?;
     tracing::info!(%address, "gateway started");
-    tokio::spawn(async move { ledger.warn_unless_ready().await });
-    axum::serve(listener, app)
+    let start_check = Arc::clone(&buffer);
+    tokio::spawn(async move { start_check.ledger().warn_unless_ready().await });
+    let served = axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal(
             #[cfg(unix)]
             terminate,
         ))
         .await
-        .context("gateway server failed")
+        .context("gateway server failed");
+    buffer.shut_down().await;
+    served
 }
 
 async fn health(request: Request) -> Response {
@@ -164,7 +173,8 @@ async fn log_request(mut request: Request, next: Next) -> Response {
     request.headers_mut().insert("x-request-id", header.clone());
     request.extensions_mut().insert(request_id);
     let route = request.extensions().get::<MatchedPath>().cloned();
-    let span = tracing::info_span!("request", request_id = header.to_str().unwrap_or_default());
+    // At the highest level, so that no log filter drops the ID from a line it keeps.
+    let span = tracing::error_span!("request", request_id = header.to_str().unwrap_or_default());
     let started = Instant::now();
     async {
         let mut response = next.run(request).await;
@@ -267,6 +277,23 @@ fn positive(name: &str, default: usize) -> Result<usize> {
         bail!("{name} must be a positive integer");
     }
     Ok(parsed)
+}
+
+fn integer(name: &str, default: usize, allowed: RangeInclusive<usize>) -> Result<usize> {
+    let Some(value) = optional(name)? else {
+        return Ok(default);
+    };
+    value
+        .parse()
+        .ok()
+        .filter(|parsed| allowed.contains(parsed))
+        .with_context(|| {
+            format!(
+                "{name} must be an integer from {} to {}",
+                allowed.start(),
+                allowed.end()
+            )
+        })
 }
 
 fn parse_ledger_url(value: &str) -> Result<reqwest::Url> {

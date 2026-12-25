@@ -13,11 +13,11 @@ description: >-
   The conversion must lowercase the repository for either authentication
   method and preserve the other attestation fields and values, including the
   commit, agent, run identifier, rule metadata, result durations and bound Rule Sets when supplied.
-  The gateway must forward no other client data, must not persist the document,
-  and must not forward rejected requests, retry, or follow redirects.
+  The gateway must forward no other client data, must not store the document on
+  disk, and must not forward rejected requests or follow redirects.
 rationale: The ledger receives bounded evidence with attribution established by the gateway.
 decisions:
-  - DEC-0002
+  - DEC-0009
   - DEC-0008
   - DEC-0006
   - why:DEC-0029
