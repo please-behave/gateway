@@ -1,4 +1,4 @@
-//! @verifies REQ-0003, REQ-0004, REQ-0022, REQ-0023
+//! @verifies REQ-0003, REQ-0004, REQ-0022, REQ-0023, REQ-0030
 
 #[path = "support/ingest.rs"]
 mod fixtures;
@@ -97,9 +97,57 @@ fn limits_by_rate_and_withholds_the_reason_of_an_unauthorized_request() {
     let logs = gateway.stop();
 
     let completed = completed_lines(&logs);
-    assert_eq!(completed[0]["reason"], "unauthorized");
+    assert_eq!(completed[0]["reason"], "credential_missing");
     assert!(completed[1].get("reason").is_none());
     assert_eq!(completed[2]["reason"], "rate_limited");
+}
+
+#[test]
+fn logs_why_a_credential_was_refused() {
+    let gateway = start(8, 1024, 1000, UNREACHABLE);
+    let cases = [
+        ("", "credential_missing"),
+        ("Authorization: Basic fixture\r\n", "credential_malformed"),
+        ("Authorization: Bearer \r\n", "credential_malformed"),
+        (
+            "Authorization: Bearer a\r\nAuthorization: Bearer b\r\n",
+            "credential_malformed",
+        ),
+        ("Authorization: Bearer fixture\r\n", "api_key_unknown"),
+        ("Authorization: Bearer aa.bb.cc\r\n", "oidc_disabled"),
+    ];
+    for (authorization, _) in cases {
+        let refused = post(gateway.address, ATTESTATIONS, None, authorization, VALID);
+        expect_status(&refused, 401);
+    }
+
+    let completed = completed_lines(&gateway.stop());
+    assert_eq!(completed.len(), cases.len());
+    for (line, (_, reason)) in completed.iter().zip(cases) {
+        assert_eq!(line["reason"], reason);
+        assert_eq!(line["level"], "INFO");
+    }
+}
+
+#[test]
+fn warns_once_at_start_when_the_ledger_is_not_ready_and_serves_anyway() {
+    let gateway = start(1, 1024, 1000, UNREACHABLE);
+    expect_status(&get(&gateway, "/readyz"), 204);
+    thread::sleep(Duration::from_millis(500));
+    let logs = gateway.stop();
+    let warnings: Vec<Value> = logs
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .filter(|line: &Value| line["level"] == "WARN")
+        .collect();
+    assert_eq!(warnings.len(), 1, "{logs}");
+    assert_eq!(warnings[0]["message"], "ledger not ready at start");
+    assert_eq!(warnings[0]["reason"], "ledger_unreachable");
+
+    let ledger = LedgerStub::reply(201, RECEIPT);
+    let gateway = start(1, 1024, 1000, ledger.address);
+    thread::sleep(Duration::from_millis(500));
+    assert!(!gateway.stop().contains("WARN"));
 }
 
 #[test]
@@ -184,9 +232,10 @@ fn logs_no_credential_document_or_ledger_response() {
 #[test]
 fn filters_the_log_by_gateway_log() {
     let address = unused_address();
+    let ledger = LedgerStub::reply(201, RECEIPT);
     let mut child = support::command(env!("CARGO_BIN_EXE_gateway"))
         .env("GATEWAY_BIND_ADDR", address.to_string())
-        .env("GATEWAY_LEDGER_URL", "http://ledger.test")
+        .env("GATEWAY_LEDGER_URL", format!("http://{}", ledger.address))
         .env("GATEWAY_LOG", "warn")
         .stdout(Stdio::null())
         .stderr(Stdio::piped())

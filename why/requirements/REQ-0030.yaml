@@ -1,0 +1,12 @@
+id: REQ-0030
+name: Report an unavailable ledger at start
+area: operations
+description: >-
+  At start the gateway must ask the ledger once whether it is ready and log
+  one warning if it is not or does not answer. The question must not delay or
+  prevent the start and must not affect readiness.
+rationale: >-
+  A wrong ledger address shows at the start instead of at the first refused
+  delivery, while the gateway stays independent of the ledger's availability.
+decisions:
+  - why:DEC-0038

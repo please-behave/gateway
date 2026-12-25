@@ -14,7 +14,7 @@ The gateway is configured through environment variables. An optional variable th
 
 | Variable | Required | Default | Description |
 |---|---:|---|---|
-| `GATEWAY_LEDGER_URL` | yes | — | Absolute `http` or `https` URL whose origin serves the ledger ingest endpoints. Use a URL without embedded credentials. The service does not contact it during startup or readiness checks. |
+| `GATEWAY_LEDGER_URL` | yes | — | Absolute `http` or `https` URL whose origin serves the ledger ingest endpoints. Use a URL without embedded credentials. The service starts and stays ready without it. |
 | `GATEWAY_BIND_ADDR` | no | `0.0.0.0:8080` | Socket address on which to listen. |
 | `GATEWAY_MAX_BODY_BYTES` | no | `1048576` | Positive maximum request-body size in bytes. |
 | `GATEWAY_REQUEST_TIMEOUT_MS` | no | `30000` | Positive maximum request duration in milliseconds, including authentication and the ledger exchange. Ledger connection establishment is also capped at five seconds. |
@@ -25,6 +25,26 @@ The gateway is configured through environment variables. An optional variable th
 | `GATEWAY_RATE_LIMIT_PER_MINUTE` | no | `60` | Positive request allowance per API key or GitHub OIDC repository and gateway instance, shared across public ingest. Each 60-second window starts with the first request for that identity or with the first request after the previous window expires. |
 
 The gateway writes structured JSON logs to standard error, one line per request with its route, status, duration and, for every status other than 2xx, a reason. Successful health and readiness checks are not logged. For each request it generates an ID, returns it in the `X-Request-Id` response header, writes it as `span.request_id` on every line of the request and sends it to the ledger in `X-Request-Id`. Every response other than 2xx except 401 carries its reason in the `X-Reason` header ([codes](why/contracts/ingest/attestation.md#reasons-for-rejections)). The logs omit credentials, submitted documents and ledger response bodies.
+
+A `401` tells the sender nothing about its cause. The `reason` in the log does:
+
+| Code | Case |
+| --- | --- |
+| `credential_missing` | The request has no `Authorization` header. |
+| `credential_malformed` | The `Authorization` header is not exactly one bearer credential. |
+| `api_key_unknown` | No configured API key matches the credential. |
+| `oidc_disabled` | The credential has the form of a GitHub OIDC token, but GitHub OIDC is not enabled. |
+| `oidc_token_malformed` | The token has an unsupported algorithm, lacks a key ID or a required claim, or cannot be read. |
+| `oidc_signing_key_unknown` | GitHub's signing keys contain none with the key ID of the token. |
+| `oidc_signature_invalid` | The signature of the token is wrong. |
+| `oidc_issuer_mismatch` | The token was not issued by GitHub Actions. |
+| `oidc_audience_mismatch` | The audience of the token differs from `GATEWAY_GITHUB_OIDC_AUDIENCE`. |
+| `oidc_token_expired` | The token has expired. |
+| `oidc_token_not_yet_valid` | The token is not valid yet. |
+| `oidc_repository_not_allowed` | `GATEWAY_GITHUB_OIDC_REPOSITORIES` does not cover the repository of the token. |
+| `oidc_branch_missing` | A policy registration came from a run without a valid branch ref. |
+
+At start the gateway asks the ledger once whether it is ready. If it is not, the gateway logs the warning `ledger not ready at start` and serves requests anyway.
 
 The [policy registration contract](why/contracts/ingest/policy-registration.md) lists the six `GATEWAY_POLICY_MAX_*` settings and their defaults.
 

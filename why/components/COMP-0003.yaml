@@ -30,7 +30,8 @@ must_not:
     Log a token.
 files:
   - src/github_oidc.rs
-depends_on: []
+depends_on:
+  - COMP-0005
 requirements:
   - REQ-0006
   - REQ-0013

@@ -337,41 +337,56 @@ async fn verifies_github_oidc_claims_and_reuses_the_signing_keys() {
     assert!(matches!(
         oidc.authenticate(&fixture.token("example/other"), deadline())
             .await,
-        Err(AuthenticationError::Unauthorized)
+        Err(Reason::OidcRepositoryNotAllowed)
     ));
 
     let now = get_current_timestamp();
-    for (claim, value) in [
-        ("iss", json!("https://issuer.test")),
-        ("iss", json!([ISSUER])),
-        ("aud", json!("Gateway fixture audience")),
-        ("aud", json!([AUDIENCE, "other audience"])),
-        ("exp", json!(now - 60)),
-        ("nbf", json!(now + 60)),
-        ("nbf", Value::Null),
-        ("repository", json!("other/*")),
+    for (claim, value, reason) in [
+        (
+            "iss",
+            json!("https://issuer.test"),
+            Reason::OidcIssuerMismatch,
+        ),
+        ("iss", json!([ISSUER]), Reason::OidcTokenMalformed),
+        (
+            "aud",
+            json!("Gateway fixture audience"),
+            Reason::OidcAudienceMismatch,
+        ),
+        (
+            "aud",
+            json!([AUDIENCE, "other audience"]),
+            Reason::OidcTokenMalformed,
+        ),
+        ("exp", json!(now - 60), Reason::OidcTokenExpired),
+        ("nbf", json!(now + 60), Reason::OidcTokenNotYetValid),
+        ("nbf", Value::Null, Reason::OidcTokenMalformed),
+        (
+            "repository",
+            json!("other/*"),
+            Reason::OidcRepositoryNotAllowed,
+        ),
     ] {
         let mut claims = claims("example/project");
         claims[claim] = value;
-        assert!(
-            matches!(
-                oidc.authenticate(&fixture.sign(&claims, "first"), deadline())
-                    .await,
-                Err(AuthenticationError::Unauthorized)
-            ),
-            "accepted invalid {claim}"
+        assert_eq!(
+            oidc.authenticate(&fixture.sign(&claims, "first"), deadline())
+                .await
+                .err(),
+            Some(reason),
+            "{claim}"
         );
     }
 
     let unknown = fixture.sign(&claims("example/project"), "unknown");
     assert!(matches!(
         oidc.authenticate(&unknown, deadline()).await,
-        Err(AuthenticationError::Unauthorized)
+        Err(Reason::OidcSigningKeyUnknown)
     ));
     let wrong_signature = SigningFixture::rotated().sign(&claims("example/project"), "first");
     assert!(matches!(
         oidc.authenticate(&wrong_signature, deadline()).await,
-        Err(AuthenticationError::Unauthorized)
+        Err(Reason::OidcSignatureInvalid)
     ));
     assert_eq!(requests.lock().unwrap().requests, 1);
 }
@@ -390,7 +405,7 @@ async fn refreshes_rotated_keys_and_bounds_fetches_across_unknown_key_ids() {
     let rotated_token = rotated.token("example/project");
     assert!(matches!(
         oidc.authenticate(&rotated_token, deadline()).await,
-        Err(AuthenticationError::Unauthorized)
+        Err(Reason::OidcSigningKeyUnknown)
     ));
     assert_eq!(requests.lock().unwrap().requests, 1);
 
@@ -398,7 +413,7 @@ async fn refreshes_rotated_keys_and_bounds_fetches_across_unknown_key_ids() {
     assert!(oidc.authenticate(&rotated_token, deadline()).await.is_ok());
     assert!(matches!(
         oidc.authenticate(&first_token, deadline()).await,
-        Err(AuthenticationError::Unauthorized)
+        Err(Reason::OidcSigningKeyUnknown)
     ));
     assert_eq!(requests.lock().unwrap().requests, 2);
 }

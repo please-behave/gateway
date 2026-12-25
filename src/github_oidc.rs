@@ -3,6 +3,7 @@ use std::{collections::HashMap, sync::Arc, time::Duration};
 use anyhow::{Context, Result, bail};
 use jsonwebtoken::{
     Algorithm, DecodingKey, Validation, decode, decode_header,
+    errors::ErrorKind,
     jwk::{AlgorithmParameters, JwkSet, KeyAlgorithm, KeyOperations, PublicKeyUse},
 };
 use serde::Deserialize;
@@ -11,7 +12,7 @@ use tokio::{
     time::{Instant, timeout_at},
 };
 
-use crate::optional;
+use crate::{optional, reason::Reason};
 
 const ISSUER: &str = "https://token.actions.githubusercontent.com";
 const SIGNING_KEYS_URL: &str = "https://token.actions.githubusercontent.com/.well-known/jwks";
@@ -126,12 +127,6 @@ struct SigningKeys {
     fetch_failed: bool,
 }
 
-#[derive(Debug)]
-pub(crate) enum AuthenticationError {
-    Unauthorized,
-    SigningKeysUnavailable,
-}
-
 #[derive(Deserialize)]
 struct Claims {
     repository: String,
@@ -179,28 +174,32 @@ impl GitHubOidc {
         &self,
         token: &str,
         deadline: Instant,
-    ) -> Result<VerifiedRepository, AuthenticationError> {
-        use AuthenticationError::{SigningKeysUnavailable, Unauthorized};
-
-        let header = decode_header(token).map_err(|_| Unauthorized)?;
+    ) -> Result<VerifiedRepository, Reason> {
+        let header = decode_header(token).map_err(|_| Reason::OidcTokenMalformed)?;
         let kid = header
             .kid
             .filter(|kid| !kid.is_empty())
-            .ok_or(Unauthorized)?;
+            .ok_or(Reason::OidcTokenMalformed)?;
         if header.alg != Algorithm::RS256 {
-            return Err(Unauthorized);
+            return Err(Reason::OidcTokenMalformed);
         }
 
         let key = timeout_at(deadline, self.signing_key(&kid))
             .await
-            .map_err(|_| SigningKeysUnavailable)??;
+            .map_err(|_| Reason::SigningKeysUnavailable)??;
         let claims = decode::<Claims>(token, &key, &self.validation)
-            .map_err(|_| Unauthorized)?
+            .map_err(|error| rejection(error.kind()))?
             .claims;
-        if claims.iss != ISSUER || claims.aud != self.config.audience {
-            return Err(Unauthorized);
+        if claims.iss != ISSUER {
+            return Err(Reason::OidcIssuerMismatch);
         }
-        let sender = self.config.sender(&claims.repository).ok_or(Unauthorized)?;
+        if claims.aud != self.config.audience {
+            return Err(Reason::OidcAudienceMismatch);
+        }
+        let sender = self
+            .config
+            .sender(&claims.repository)
+            .ok_or(Reason::OidcRepositoryNotAllowed)?;
         let branch_ref = claims
             .branch_ref
             .as_str()
@@ -214,9 +213,7 @@ impl GitHubOidc {
         })
     }
 
-    async fn signing_key(&self, kid: &str) -> Result<Arc<DecodingKey>, AuthenticationError> {
-        use AuthenticationError::{SigningKeysUnavailable, Unauthorized};
-
+    async fn signing_key(&self, kid: &str) -> Result<Arc<DecodingKey>, Reason> {
         // Serialize refreshes and apply the same cooldown across all key IDs.
         let mut cache = self.signing_keys.lock().await;
         let now = Instant::now();
@@ -227,18 +224,25 @@ impl GitHubOidc {
         }
         if cache.retry_at.is_some_and(|retry| now < retry) {
             return Err(if cache.fetch_failed {
-                SigningKeysUnavailable
+                Reason::SigningKeysUnavailable
             } else {
-                Unauthorized
+                Reason::OidcSigningKeyUnknown
             });
         }
 
         cache.retry_at = Some(now + SIGNING_KEY_REFRESH_INTERVAL);
         cache.fetch_failed = true;
-        cache.keys = self.fetch_keys().await.ok_or(SigningKeysUnavailable)?;
+        cache.keys = self
+            .fetch_keys()
+            .await
+            .ok_or(Reason::SigningKeysUnavailable)?;
         cache.expires_at = Some(Instant::now() + SIGNING_KEY_LIFETIME);
         cache.fetch_failed = false;
-        cache.keys.get(kid).cloned().ok_or(Unauthorized)
+        cache
+            .keys
+            .get(kid)
+            .cloned()
+            .ok_or(Reason::OidcSigningKeyUnknown)
     }
 
     async fn fetch_keys(&self) -> Option<HashMap<String, Arc<DecodingKey>>> {
@@ -282,6 +286,17 @@ impl GitHubOidc {
             }
         }
         (!keys.is_empty()).then_some(keys)
+    }
+}
+
+fn rejection(error: &ErrorKind) -> Reason {
+    match error {
+        ErrorKind::InvalidSignature => Reason::OidcSignatureInvalid,
+        ErrorKind::ExpiredSignature => Reason::OidcTokenExpired,
+        ErrorKind::ImmatureSignature => Reason::OidcTokenNotYetValid,
+        ErrorKind::InvalidIssuer => Reason::OidcIssuerMismatch,
+        ErrorKind::InvalidAudience => Reason::OidcAudienceMismatch,
+        _ => Reason::OidcTokenMalformed,
     }
 }
 

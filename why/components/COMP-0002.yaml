@@ -22,7 +22,8 @@ scope:
     Converts a valid attestation to the canonical ledger format and forwards
     every valid submission once with the authenticated sender.
   - >-
-    Maps each rejection to its HTTP status code.
+    Maps each rejection to its HTTP status code and names the cause of a
+    refused credential for the log.
 out_of_scope:
   - description: Verifying GitHub OIDC tokens and authorizing repositories.
     owner: COMP-0003

@@ -5,7 +5,9 @@ description: >-
   The gateway must give every response it produces with a status other than
   2xx a reason code from one table, and send it in the response header
   X-Reason, except for status 401, which stays without a reason so that
-  credentials cannot be probed. The line that closes a request must carry the
+  credentials cannot be probed. For status 401 only the log names the case:
+  a missing, malformed or unknown credential, or the check that a GitHub OIDC
+  token failed. The line that closes a request must carry the
   route, the status, the duration in milliseconds and, for every non-2xx
   response, the reason, at the level of the logging decision. A health or
   readiness request answered with a success status writes no such line. The log filter

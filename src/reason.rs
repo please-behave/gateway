@@ -12,7 +12,19 @@ pub(crate) enum Reason {
     InvalidJson,
     InvalidDocument,
     TargetUnregistered,
-    Unauthorized,
+    CredentialMissing,
+    CredentialMalformed,
+    ApiKeyUnknown,
+    OidcDisabled,
+    OidcTokenMalformed,
+    OidcSigningKeyUnknown,
+    OidcSignatureInvalid,
+    OidcIssuerMismatch,
+    OidcAudienceMismatch,
+    OidcTokenExpired,
+    OidcTokenNotYetValid,
+    OidcRepositoryNotAllowed,
+    OidcBranchMissing,
     OidcRequired,
     RepositoryMismatch,
     SourceMismatch,
@@ -36,7 +48,19 @@ impl Reason {
             Self::InvalidJson => "invalid_json",
             Self::InvalidDocument => "invalid_document",
             Self::TargetUnregistered => "target_unregistered",
-            Self::Unauthorized => "unauthorized",
+            Self::CredentialMissing => "credential_missing",
+            Self::CredentialMalformed => "credential_malformed",
+            Self::ApiKeyUnknown => "api_key_unknown",
+            Self::OidcDisabled => "oidc_disabled",
+            Self::OidcTokenMalformed => "oidc_token_malformed",
+            Self::OidcSigningKeyUnknown => "oidc_signing_key_unknown",
+            Self::OidcSignatureInvalid => "oidc_signature_invalid",
+            Self::OidcIssuerMismatch => "oidc_issuer_mismatch",
+            Self::OidcAudienceMismatch => "oidc_audience_mismatch",
+            Self::OidcTokenExpired => "oidc_token_expired",
+            Self::OidcTokenNotYetValid => "oidc_token_not_yet_valid",
+            Self::OidcRepositoryNotAllowed => "oidc_repository_not_allowed",
+            Self::OidcBranchMissing => "oidc_branch_missing",
             Self::OidcRequired => "oidc_required",
             Self::RepositoryMismatch => "repository_mismatch",
             Self::SourceMismatch => "source_mismatch",
@@ -60,7 +84,19 @@ impl Reason {
             Self::InvalidJson | Self::InvalidDocument | Self::TargetUnregistered => {
                 StatusCode::BAD_REQUEST
             }
-            Self::Unauthorized => StatusCode::UNAUTHORIZED,
+            Self::CredentialMissing
+            | Self::CredentialMalformed
+            | Self::ApiKeyUnknown
+            | Self::OidcDisabled
+            | Self::OidcTokenMalformed
+            | Self::OidcSigningKeyUnknown
+            | Self::OidcSignatureInvalid
+            | Self::OidcIssuerMismatch
+            | Self::OidcAudienceMismatch
+            | Self::OidcTokenExpired
+            | Self::OidcTokenNotYetValid
+            | Self::OidcRepositoryNotAllowed
+            | Self::OidcBranchMissing => StatusCode::UNAUTHORIZED,
             Self::OidcRequired
             | Self::RepositoryMismatch
             | Self::SourceMismatch
@@ -100,7 +136,7 @@ impl Reason {
     /// A 401 stays without the header so that credentials cannot be probed.
     pub(crate) fn mark(self, response: &mut Response) {
         response.extensions_mut().insert(self);
-        if self != Self::Unauthorized {
+        if self.status() != StatusCode::UNAUTHORIZED {
             response
                 .headers_mut()
                 .insert(X_REASON, HeaderValue::from_static(self.code()));
@@ -124,11 +160,23 @@ mod tests {
 
     use super::*;
 
-    const ALL: [Reason; 19] = [
+    const ALL: [Reason; 31] = [
         Reason::InvalidJson,
         Reason::InvalidDocument,
         Reason::TargetUnregistered,
-        Reason::Unauthorized,
+        Reason::CredentialMissing,
+        Reason::CredentialMalformed,
+        Reason::ApiKeyUnknown,
+        Reason::OidcDisabled,
+        Reason::OidcTokenMalformed,
+        Reason::OidcSigningKeyUnknown,
+        Reason::OidcSignatureInvalid,
+        Reason::OidcIssuerMismatch,
+        Reason::OidcAudienceMismatch,
+        Reason::OidcTokenExpired,
+        Reason::OidcTokenNotYetValid,
+        Reason::OidcRepositoryNotAllowed,
+        Reason::OidcBranchMissing,
         Reason::OidcRequired,
         Reason::RepositoryMismatch,
         Reason::SourceMismatch,
@@ -161,7 +209,7 @@ mod tests {
             let response = reason.into_response();
             assert_eq!(response.status(), reason.status());
             let header = response.headers().get(&X_REASON);
-            if reason == Reason::Unauthorized {
+            if reason.status() == StatusCode::UNAUTHORIZED {
                 assert!(header.is_none());
             } else {
                 assert_eq!(header.map(HeaderValue::as_bytes), Some(code.as_bytes()));

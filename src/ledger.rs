@@ -43,6 +43,21 @@ impl Ledger {
         self.client.post(endpoint)
     }
 
+    pub(crate) async fn warn_unless_ready(&self) {
+        let mut endpoint = self.base.clone();
+        endpoint.set_path("/readyz");
+        let ledger_status = match self.client.get(endpoint).send().await {
+            Ok(response) if response.status().is_success() => return,
+            Ok(response) => Some(response.status().as_u16()),
+            Err(_) => None,
+        };
+        tracing::warn!(
+            reason = Reason::LedgerUnreachable.code(),
+            ledger_status,
+            "ledger not ready at start"
+        );
+    }
+
     pub(crate) async fn deliver(
         request: RequestBuilder,
         deadline: Instant,

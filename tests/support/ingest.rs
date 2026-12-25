@@ -78,6 +78,15 @@ impl LedgerStub {
                     }
                     headers_received.push(line.trim_end().to_owned());
                 }
+                // The gateway asks once at start whether the ledger is ready.
+                if headers_received[0].starts_with("GET /readyz ") {
+                    stream
+                        .write_all(
+                            b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                        )
+                        .expect("answer the readiness question");
+                    continue;
+                }
                 let length = headers_received
                     .iter()
                     .find_map(|line| line.strip_prefix("content-length: "))

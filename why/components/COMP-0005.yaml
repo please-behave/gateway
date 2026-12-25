@@ -12,6 +12,9 @@ scope:
     Bounds connection establishment and the whole exchange, including the
     reading of the receipt.
   - >-
+    Asks the ledger once at start whether it is ready and logs a warning if
+    it is not.
+  - >-
     Validates the ledger's receipt before relaying it.
   - >-
     Holds the one table of reason codes and sends the reason of a rejection
@@ -48,3 +51,4 @@ requirements:
   - REQ-0023
   - REQ-0025
   - REQ-0026
+  - REQ-0030

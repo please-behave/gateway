@@ -26,7 +26,7 @@ use tower_http::{limit::RequestBodyLimitLayer, request_id::RequestId};
 
 use crate::{
     Config,
-    github_oidc::{self, AuthenticationError, GitHubOidc, GitHubOidcConfig},
+    github_oidc::{self, GitHubOidc, GitHubOidcConfig},
     ledger::{AttestationReceipt, FactReceipt, Ledger, MAX_LEDGER_BODY_BYTES, Receipt},
     optional,
     policy_registration::{self, PolicyLimits},
@@ -301,15 +301,21 @@ impl Ingest {
     }
 }
 
-fn bearer_key(headers: &HeaderMap) -> Option<&str> {
+fn bearer_key(headers: &HeaderMap) -> Result<&str, Reason> {
     let mut values = headers.get_all(AUTHORIZATION).iter();
-    let (scheme, key) = values.next()?.to_str().ok()?.split_once(' ')?;
+    let value = values.next().ok_or(Reason::CredentialMissing)?;
+    let (scheme, key) = value
+        .to_str()
+        .ok()
+        .and_then(|value| value.split_once(' '))
+        .ok_or(Reason::CredentialMalformed)?;
     let key = key.trim_start_matches(' ');
     (values.next().is_none()
         && scheme.eq_ignore_ascii_case("Bearer")
         && !key.is_empty()
         && !key.bytes().any(|byte| byte.is_ascii_whitespace()))
     .then_some(key)
+    .ok_or(Reason::CredentialMalformed)
 }
 
 pub(crate) fn routes(
@@ -427,8 +433,9 @@ async fn admit(
     next: Next,
 ) -> Response {
     let deadline = Deadline::now() + state.request_timeout;
-    let Some(credential) = bearer_key(request.headers()) else {
-        return unauthorized();
+    let credential = match bearer_key(request.headers()) {
+        Ok(credential) => credential,
+        Err(reason) => return refused(reason),
     };
     let (sender, github_oidc, branch_ref, ci_run_url, allowance) = if let Some(oidc) =
         &state.github_oidc
@@ -436,13 +443,10 @@ async fn admit(
     {
         let verified = match oidc.authenticate(credential, deadline).await {
             Ok(verified) => verified,
-            Err(AuthenticationError::Unauthorized) => return unauthorized(),
-            Err(AuthenticationError::SigningKeysUnavailable) => {
-                return Reason::SigningKeysUnavailable.into_response();
-            }
+            Err(reason) => return refused(reason),
         };
         if matches!(admission, Admission::OidcBranch) && verified.branch_ref.is_none() {
-            return unauthorized();
+            return refused(Reason::OidcBranchMissing);
         }
         let sender = Arc::from(verified.sender);
         let allowance = lock(&state.repository_windows).admit(&sender, state.requests_per_minute);
@@ -455,7 +459,13 @@ async fn admit(
         )
     } else {
         let Some(active) = state.authenticate(credential) else {
-            return unauthorized();
+            return refused(
+                if state.github_oidc.is_none() && github_oidc::is_compact_token(credential) {
+                    Reason::OidcDisabled
+                } else {
+                    Reason::ApiKeyUnknown
+                },
+            );
         };
         let mut window = lock(&active.window);
         let now = Instant::now();
@@ -491,8 +501,12 @@ async fn admit(
     response
 }
 
-fn unauthorized() -> Response {
-    ([(WWW_AUTHENTICATE, "Bearer")], Reason::Unauthorized).into_response()
+fn refused(reason: Reason) -> Response {
+    if reason.status() == StatusCode::UNAUTHORIZED {
+        ([(WWW_AUTHENTICATE, "Bearer")], reason).into_response()
+    } else {
+        reason.into_response()
+    }
 }
 
 // JSON Schema accepts 5.0 as an integer, but the ledger rejects every float.
@@ -611,7 +625,7 @@ async fn register_policies(
     request: Request,
 ) -> Response {
     let Some(branch_ref) = admitted.branch_ref.as_deref() else {
-        return unauthorized();
+        return refused(Reason::OidcBranchMissing);
     };
     let bytes = match read_body(request, admitted.deadline).await {
         Ok(bytes) => bytes,

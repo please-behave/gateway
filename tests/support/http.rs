@@ -53,7 +53,7 @@ pub fn start_gateway(
     let mut command = super::command(env!("CARGO_BIN_EXE_gateway"));
     command
         .env("GATEWAY_BIND_ADDR", "127.0.0.1:0")
-        .env("GATEWAY_LEDGER_URL", "http://ledger.test")
+        .env("GATEWAY_LEDGER_URL", format!("http://{UNREACHABLE}"))
         .env("GATEWAY_MAX_BODY_BYTES", max_body_bytes.to_string())
         .env("GATEWAY_REQUEST_TIMEOUT_MS", timeout_ms.to_string())
         .stdout(Stdio::piped())

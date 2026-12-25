@@ -123,6 +123,7 @@ pub async fn run() -> Result<()> {
     init_logging()?;
     let config = Config::from_env()?;
     let app = app(&config)?;
+    let ledger = ledger::Ledger::new(&config)?;
     #[cfg(unix)]
     let terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
         .context("failed to register the gateway shutdown signal")?;
@@ -133,6 +134,7 @@ pub async fn run() -> Result<()> {
         .local_addr()
         .context("failed to read gateway address")?;
     tracing::info!(%address, "gateway started");
+    tokio::spawn(async move { ledger.warn_unless_ready().await });
     axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal(
             #[cfg(unix)]
@@ -361,8 +363,8 @@ mod tests {
                 .is_none()
         );
         assert_eq!(
-            completed_line(&Reason::Unauthorized.into_response())["reason"],
-            "unauthorized"
+            completed_line(&Reason::ApiKeyUnknown.into_response())["reason"],
+            "api_key_unknown"
         );
     }
 }
