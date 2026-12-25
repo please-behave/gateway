@@ -4,9 +4,7 @@
 
 [![tests](https://christianpflugradt.github.io/badges-and-stuff/please-behave-gateway/tests.svg)](https://christianpflugradt.github.io/badges-and-stuff/) [![coverage](https://christianpflugradt.github.io/badges-and-stuff/please-behave-gateway/coverage.svg)](https://christianpflugradt.github.io/badges-and-stuff/) [![LOC](https://christianpflugradt.github.io/badges-and-stuff/please-behave-gateway/loc.svg)](https://christianpflugradt.github.io/badges-and-stuff/)
 
-The gateway is the sender-facing entry point for the Please Behave platform. It is a service in early development.
-
-> Please Behave is in early development and not ready for production use.
+The gateway is the sender-facing entry point for the Please Behave platform.
 
 It is released as the container image `ghcr.io/please-behave/gateway`. The purpose and principles of Please Behave are in the [Why repository](https://github.com/please-behave/why).
 
