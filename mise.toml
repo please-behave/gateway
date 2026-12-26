@@ -17,7 +17,7 @@ includes = [
 LEDGER_SCHEMA_VERSION = "3.8.0"
 
 [tools]
-"github:please-behave/cli" = "4.8.0"
+"github:please-behave/cli" = "4.8.1"
 rust = { version = "1.100.1", profile = "minimal", components = "rustfmt,clippy,llvm-tools" }
 python = "3.15.3"
 uv = "0.14.0"
