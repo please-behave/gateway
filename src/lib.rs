@@ -1,7 +1,5 @@
 use std::{
-    env,
     net::SocketAddr,
-    ops::RangeInclusive,
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -32,6 +30,7 @@ mod ledger;
 mod policy_registration;
 mod reason;
 mod registration;
+mod settings;
 
 pub use healthcheck::healthcheck;
 pub use ingest::{IngestConfig, keygen};
@@ -39,10 +38,6 @@ pub use ingest::{IngestConfig, keygen};
 use buffer::Buffer;
 use reason::Reason;
 
-const DEFAULT_BIND_ADDR: &str = "0.0.0.0:8080";
-const DEFAULT_MAX_BODY_BYTES: usize = 1_048_576;
-const DEFAULT_REQUEST_TIMEOUT_MS: usize = 30_000;
-const DEFAULT_LOG: &str = "info";
 const PROBE_ROUTES: [&str; 2] = ["/healthz", "/readyz"];
 
 #[derive(Clone, Debug)]
@@ -57,11 +52,10 @@ pub struct Config {
 impl Config {
     pub fn from_env() -> Result<Self> {
         let bind_addr = bind_addr()?;
-        let ledger_url = required("GATEWAY_LEDGER_URL")?;
+        let ledger_url = settings::LEDGER_URL.read()?;
         parse_ledger_url(&ledger_url)?;
-        let max_body_bytes = positive("GATEWAY_MAX_BODY_BYTES", DEFAULT_MAX_BODY_BYTES)?;
-        let request_timeout_ms =
-            positive("GATEWAY_REQUEST_TIMEOUT_MS", DEFAULT_REQUEST_TIMEOUT_MS)?;
+        let max_body_bytes = settings::MAX_BODY_BYTES.positive()?;
+        let request_timeout_ms = settings::REQUEST_TIMEOUT_MS.positive()?;
 
         Ok(Self {
             bind_addr,
@@ -74,8 +68,8 @@ impl Config {
 }
 
 fn bind_addr() -> Result<SocketAddr> {
-    optional("GATEWAY_BIND_ADDR")?
-        .unwrap_or_else(|| DEFAULT_BIND_ADDR.to_owned())
+    settings::BIND_ADDR
+        .read()?
         .parse()
         .context("GATEWAY_BIND_ADDR must be a socket address, for example 0.0.0.0:8080")
 }
@@ -224,7 +218,7 @@ fn log_completed(route: Option<&str>, response: &Response, elapsed: Duration) {
 fn init_logging() -> Result<()> {
     let (filter, result) = match log_filter() {
         Ok(filter) => (filter, Ok(())),
-        Err(error) => (EnvFilter::new(DEFAULT_LOG), Err(error)),
+        Err(error) => (EnvFilter::new(settings::LOG.default), Err(error)),
     };
     tracing_subscriber::fmt()
         .json()
@@ -238,8 +232,7 @@ fn init_logging() -> Result<()> {
 }
 
 fn log_filter() -> Result<EnvFilter> {
-    let directive = optional("GATEWAY_LOG")?.unwrap_or_else(|| DEFAULT_LOG.to_owned());
-    EnvFilter::try_new(directive)
+    EnvFilter::try_new(settings::LOG.read()?)
         .context("GATEWAY_LOG must be a tracing filter directive, for example info")
 }
 
@@ -252,48 +245,6 @@ async fn shutdown_signal(#[cfg(unix)] mut terminate: tokio::signal::unix::Signal
     #[cfg(not(unix))]
     let _ = tokio::signal::ctrl_c().await;
     tracing::info!("gateway shutting down");
-}
-
-fn required(name: &str) -> Result<String> {
-    optional(name)?.with_context(|| format!("{name} must be set and non-empty"))
-}
-
-fn optional(name: &str) -> Result<Option<String>> {
-    match env::var(name) {
-        Ok(value) => Ok(Some(value).filter(|value| !value.trim().is_empty())),
-        Err(env::VarError::NotPresent) => Ok(None),
-        Err(env::VarError::NotUnicode(_)) => bail!("{name} must be valid UTF-8"),
-    }
-}
-
-fn positive(name: &str, default: usize) -> Result<usize> {
-    let Some(value) = optional(name)? else {
-        return Ok(default);
-    };
-    let parsed = value
-        .parse::<usize>()
-        .with_context(|| format!("{name} must be a positive integer"))?;
-    if parsed == 0 {
-        bail!("{name} must be a positive integer");
-    }
-    Ok(parsed)
-}
-
-fn integer(name: &str, default: usize, allowed: RangeInclusive<usize>) -> Result<usize> {
-    let Some(value) = optional(name)? else {
-        return Ok(default);
-    };
-    value
-        .parse()
-        .ok()
-        .filter(|parsed| allowed.contains(parsed))
-        .with_context(|| {
-            format!(
-                "{name} must be an integer from {} to {}",
-                allowed.start(),
-                allowed.end()
-            )
-        })
 }
 
 fn parse_ledger_url(value: &str) -> Result<reqwest::Url> {

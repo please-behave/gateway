@@ -33,6 +33,7 @@ files:
   - why/contracts/ingest/policy-document.schema.json
 depends_on:
   - COMP-0005
+  - COMP-0007
 requirements:
   - REQ-0011
   - REQ-0012

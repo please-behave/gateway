@@ -32,6 +32,7 @@ files:
   - src/github_oidc.rs
 depends_on:
   - COMP-0005
+  - COMP-0007
 requirements:
   - REQ-0006
   - REQ-0013

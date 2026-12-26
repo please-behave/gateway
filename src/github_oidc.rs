@@ -12,7 +12,7 @@ use tokio::{
     time::{Instant, timeout_at},
 };
 
-use crate::{optional, reason::Reason};
+use crate::{reason::Reason, settings};
 
 const ISSUER: &str = "https://token.actions.githubusercontent.com";
 const SIGNING_KEYS_URL: &str = "https://token.actions.githubusercontent.com/.well-known/jwks";
@@ -30,8 +30,10 @@ pub(crate) struct GitHubOidcConfig {
 
 impl GitHubOidcConfig {
     pub(crate) fn from_env() -> Result<Option<Self>> {
-        let repositories = optional("GATEWAY_GITHUB_OIDC_REPOSITORIES")?.unwrap_or_default();
-        let audience = optional("GATEWAY_GITHUB_OIDC_AUDIENCE")?;
+        let repositories = settings::GITHUB_OIDC_REPOSITORIES
+            .read()?
+            .unwrap_or_default();
+        let audience = settings::GITHUB_OIDC_AUDIENCE.read()?;
         Self::parse(&repositories, audience)
     }
 

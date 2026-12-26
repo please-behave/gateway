@@ -22,13 +22,12 @@ use tracing_subscriber::fmt::{
 };
 
 use crate::{
-    Config, integer,
+    Config,
     ledger::{Answer, Ledger, Repetition, ReportReceipt},
     reason::{Loss, Reason},
+    settings::{BUFFER_MAX_AGE_SECONDS, BUFFER_MAX_BYTES},
 };
 
-const DEFAULT_MAX_BYTES: usize = 64 * 1024 * 1024;
-const DEFAULT_MAX_AGE_SECONDS: usize = 3600;
 const LONGEST_MAX_AGE_SECONDS: usize = 43_200;
 /// Senders wait as long as the default request timeout, so a silent ledger must fail before that.
 const FIRST_ATTEMPT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -46,25 +45,17 @@ pub(crate) struct BufferLimits {
 impl Default for BufferLimits {
     fn default() -> Self {
         Self {
-            max_bytes: DEFAULT_MAX_BYTES,
-            max_age: Duration::from_secs(DEFAULT_MAX_AGE_SECONDS as u64),
+            max_bytes: BUFFER_MAX_BYTES.default,
+            max_age: Duration::from_secs(BUFFER_MAX_AGE_SECONDS.default as u64),
         }
     }
 }
 
 impl BufferLimits {
     pub(crate) fn from_env() -> Result<Self> {
-        let max_age = integer(
-            "GATEWAY_BUFFER_MAX_AGE_SECONDS",
-            DEFAULT_MAX_AGE_SECONDS,
-            1..=LONGEST_MAX_AGE_SECONDS,
-        )?;
+        let max_age = BUFFER_MAX_AGE_SECONDS.within(&(1..=LONGEST_MAX_AGE_SECONDS))?;
         Ok(Self {
-            max_bytes: integer(
-                "GATEWAY_BUFFER_MAX_BYTES",
-                DEFAULT_MAX_BYTES,
-                0..=usize::MAX,
-            )?,
+            max_bytes: BUFFER_MAX_BYTES.within(&(0..=usize::MAX))?,
             max_age: Duration::from_secs(max_age as u64),
         })
     }

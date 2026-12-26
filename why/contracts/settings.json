@@ -1,0 +1,107 @@
+{
+  "format": 1,
+  "settings": [
+    {
+      "name": "GATEWAY_API_KEYS",
+      "required": false,
+      "default": null,
+      "secret": false
+    },
+    {
+      "name": "GATEWAY_BIND_ADDR",
+      "required": false,
+      "default": "0.0.0.0:8080",
+      "secret": false
+    },
+    {
+      "name": "GATEWAY_BUFFER_MAX_AGE_SECONDS",
+      "required": false,
+      "default": "3600",
+      "secret": false
+    },
+    {
+      "name": "GATEWAY_BUFFER_MAX_BYTES",
+      "required": false,
+      "default": "67108864",
+      "secret": false
+    },
+    {
+      "name": "GATEWAY_GITHUB_OIDC_AUDIENCE",
+      "required": false,
+      "default": null,
+      "secret": false
+    },
+    {
+      "name": "GATEWAY_GITHUB_OIDC_REPOSITORIES",
+      "required": false,
+      "default": null,
+      "secret": false
+    },
+    {
+      "name": "GATEWAY_LEDGER_URL",
+      "required": true,
+      "default": null,
+      "secret": false
+    },
+    {
+      "name": "GATEWAY_LOG",
+      "required": false,
+      "default": "info",
+      "secret": false
+    },
+    {
+      "name": "GATEWAY_MAX_BODY_BYTES",
+      "required": false,
+      "default": "1048576",
+      "secret": false
+    },
+    {
+      "name": "GATEWAY_POLICY_MAX_ASSIGNMENTS",
+      "required": false,
+      "default": "100",
+      "secret": false
+    },
+    {
+      "name": "GATEWAY_POLICY_MAX_CLASSES",
+      "required": false,
+      "default": "100",
+      "secret": false
+    },
+    {
+      "name": "GATEWAY_POLICY_MAX_POLICIES",
+      "required": false,
+      "default": "100",
+      "secret": false
+    },
+    {
+      "name": "GATEWAY_POLICY_MAX_REPOSITORIES",
+      "required": false,
+      "default": "256",
+      "secret": false
+    },
+    {
+      "name": "GATEWAY_POLICY_MAX_STAGES",
+      "required": false,
+      "default": "256",
+      "secret": false
+    },
+    {
+      "name": "GATEWAY_POLICY_MAX_WAIVERS",
+      "required": false,
+      "default": "256",
+      "secret": false
+    },
+    {
+      "name": "GATEWAY_RATE_LIMIT_PER_MINUTE",
+      "required": false,
+      "default": "60",
+      "secret": false
+    },
+    {
+      "name": "GATEWAY_REQUEST_TIMEOUT_MS",
+      "required": false,
+      "default": "30000",
+      "secret": false
+    }
+  ]
+}

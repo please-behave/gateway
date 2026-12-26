@@ -30,11 +30,10 @@ use crate::{
     buffer::{Buffer, BufferLimits, Delivery},
     github_oidc::{self, GitHubOidc, GitHubOidcConfig},
     ledger::{FactReceipt, MAX_LEDGER_BODY_BYTES, Receipt, ReportReceipt},
-    optional,
     policy_registration::{self, PolicyLimits},
-    positive,
     reason::Reason,
     registration::{RegistrationKind, StrictJson, encode_envelope},
+    settings,
 };
 
 const SCHEMA: &[u8] = include_bytes!("../why/contracts/ingest/attestation.schema.json");
@@ -45,7 +44,6 @@ const DEPLOYMENT_SCHEMA: &[u8] =
     include_bytes!("../why/contracts/ingest/deployment-fact.schema.json");
 const RATE_WINDOW: Duration = Duration::from_secs(60);
 const MAX_PUSH_RUN_IDS: usize = 1000;
-const DEFAULT_REQUESTS_PER_MINUTE: usize = 60;
 
 #[derive(Clone)]
 pub struct IngestConfig {
@@ -61,7 +59,7 @@ impl Default for IngestConfig {
         Self {
             keys: Vec::new(),
             github_oidc: None,
-            requests_per_minute: DEFAULT_REQUESTS_PER_MINUTE,
+            requests_per_minute: settings::RATE_LIMIT_PER_MINUTE.default,
             policy_limits: PolicyLimits::default(),
             buffer_limits: BufferLimits::default(),
         }
@@ -83,14 +81,13 @@ impl fmt::Debug for IngestConfig {
 
 impl IngestConfig {
     pub(crate) fn from_env() -> Result<Self> {
-        let entries = optional("GATEWAY_API_KEYS")?.unwrap_or_default();
+        let entries = settings::API_KEYS.read()?.unwrap_or_default();
         let keys = if entries.is_empty() {
             Vec::new()
         } else {
             parse_keys(&entries)?
         };
-        let requests_per_minute =
-            positive("GATEWAY_RATE_LIMIT_PER_MINUTE", DEFAULT_REQUESTS_PER_MINUTE)?;
+        let requests_per_minute = settings::RATE_LIMIT_PER_MINUTE.positive()?;
         Ok(Self {
             keys,
             github_oidc: GitHubOidcConfig::from_env()?,

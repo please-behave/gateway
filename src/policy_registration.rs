@@ -5,9 +5,9 @@ use jsonschema::{Registry, Validator};
 use serde_json::{Value, json};
 
 use crate::{
-    positive,
     reason::Reason,
     registration::{RegistrationReceipt, StrictJson, encode_envelope, valid_repository},
+    settings,
 };
 
 pub(crate) const PATH: &str = "/v1/policy-registrations";
@@ -26,26 +26,25 @@ pub(crate) struct PolicyLimits {
 impl Default for PolicyLimits {
     fn default() -> Self {
         Self {
-            policies: 100,
-            classes: 100,
-            assignments: 100,
-            stages: 256,
-            repositories: 256,
-            waivers: 256,
+            policies: settings::POLICY_MAX_POLICIES.default,
+            classes: settings::POLICY_MAX_CLASSES.default,
+            assignments: settings::POLICY_MAX_ASSIGNMENTS.default,
+            stages: settings::POLICY_MAX_STAGES.default,
+            repositories: settings::POLICY_MAX_REPOSITORIES.default,
+            waivers: settings::POLICY_MAX_WAIVERS.default,
         }
     }
 }
 
 impl PolicyLimits {
     pub(crate) fn from_env() -> Result<Self> {
-        let defaults = Self::default();
         Ok(Self {
-            policies: positive("GATEWAY_POLICY_MAX_POLICIES", defaults.policies)?,
-            classes: positive("GATEWAY_POLICY_MAX_CLASSES", defaults.classes)?,
-            assignments: positive("GATEWAY_POLICY_MAX_ASSIGNMENTS", defaults.assignments)?,
-            stages: positive("GATEWAY_POLICY_MAX_STAGES", defaults.stages)?,
-            repositories: positive("GATEWAY_POLICY_MAX_REPOSITORIES", defaults.repositories)?,
-            waivers: positive("GATEWAY_POLICY_MAX_WAIVERS", defaults.waivers)?,
+            policies: settings::POLICY_MAX_POLICIES.positive()?,
+            classes: settings::POLICY_MAX_CLASSES.positive()?,
+            assignments: settings::POLICY_MAX_ASSIGNMENTS.positive()?,
+            stages: settings::POLICY_MAX_STAGES.positive()?,
+            repositories: settings::POLICY_MAX_REPOSITORIES.positive()?,
+            waivers: settings::POLICY_MAX_WAIVERS.positive()?,
         })
     }
 }

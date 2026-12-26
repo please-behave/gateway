@@ -1,0 +1,22 @@
+id: COMP-0007
+name: Settings
+purpose: >-
+  Declares every environment variable of the gateway in one place and reads its
+  value.
+scope:
+  - >-
+    Holds the name and the default of each setting and whether it is required.
+  - >-
+    Reads text and whole numbers and names the variable when a value is missing
+    or malformed.
+out_of_scope:
+  - description: Checking the meaning of a value, such as an address or a list of keys.
+    owner: COMP-0001
+must_not:
+  - >-
+    Print the value of a setting.
+files:
+  - src/settings.rs
+depends_on: []
+requirements:
+  - REQ-0034

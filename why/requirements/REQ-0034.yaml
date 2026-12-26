@@ -1,0 +1,10 @@
+id: REQ-0034
+name: Publish the list of settings
+area: operations
+description: >-
+  Each release must publish every environment variable the gateway reads in
+  why/contracts/settings.json, with whether it is required, its default and
+  whether its value is a secret. The list must match the code.
+rationale: >-
+  The operation guide of the platform describes these settings by hand. With the
+  list, a check can find a setting that was added, removed or changed.

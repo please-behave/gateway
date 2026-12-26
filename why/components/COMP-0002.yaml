@@ -57,6 +57,7 @@ depends_on:
   - COMP-0004
   - COMP-0005
   - COMP-0006
+  - COMP-0007
 requirements:
   - REQ-0005
   - REQ-0006
