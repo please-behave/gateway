@@ -22,7 +22,7 @@ jobs:
         with:
           install_args: rust python aqua:boyter/scc aqua:taiki-e/cargo-llvm-cov
           experimental: true
-          version: 2026.12.12
+          version: 2026.12.13
       - name: Fetch ledger schemas
         run: python3 tools/ledger-schemas/fetch.py
       - name: Run tests and calculate coverage
