@@ -177,6 +177,23 @@ pub(crate) enum ReportReceipt {
     Push,
 }
 
+impl ReportReceipt {
+    const ALL: [Self; 3] = [Self::Attestation, Self::CommitLink, Self::Push];
+
+    /// Names the kind in the buffer directory, which a later version reads.
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Attestation => "attestation",
+            Self::CommitLink => "commit-link",
+            Self::Push => "push",
+        }
+    }
+
+    pub(crate) fn named(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| kind.name() == name)
+    }
+}
+
 impl Receipt for ReportReceipt {
     const INVALID_MESSAGE: &'static str = "invalid ledger creation receipt";
 

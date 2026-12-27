@@ -1,0 +1,19 @@
+id: REQ-0035
+name: Keep reports beyond the end of an instance
+area: delivery
+description: >-
+  When the operator configures a directory, the gateway must have written a
+  report there durably before it answers 202, and must remove it once the
+  report is passed on or given up. After a start it must pass on the reports it
+  finds there under REQ-0032, as if it had not ended. When a report cannot be
+  written, the gateway must log an error, hold it in memory and still answer
+  202. It must not start when it cannot write to the directory or another
+  instance uses it. The files must be readable only for the user of the
+  gateway. Without a directory the gateway must write no file.
+rationale: >-
+  An installation with one gateway instance would lose the kept reports when
+  that instance ends during an outage of the ledger, for example when the
+  server restarts.
+decisions:
+  - DEC-0009
+  - why:DEC-0078

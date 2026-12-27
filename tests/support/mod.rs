@@ -2,9 +2,10 @@ pub mod http;
 
 use std::{ffi::OsStr, process::Command};
 
-pub const VARIABLES: [&str; 17] = [
+pub const VARIABLES: [&str; 18] = [
     "GATEWAY_API_KEYS",
     "GATEWAY_BIND_ADDR",
+    "GATEWAY_BUFFER_DIRECTORY",
     "GATEWAY_BUFFER_MAX_AGE_SECONDS",
     "GATEWAY_BUFFER_MAX_BYTES",
     "GATEWAY_GITHUB_OIDC_AUDIENCE",

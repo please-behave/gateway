@@ -1,9 +1,14 @@
-//! @verifies REQ-0031, REQ-0032, REQ-0033
+//! @verifies REQ-0031, REQ-0032, REQ-0033, REQ-0035
 
+#[path = "support/failed_start.rs"]
+mod failed_start;
 mod support;
 
 use std::{
+    fs,
     net::SocketAddr,
+    os::unix::fs::PermissionsExt as _,
+    path::{Path, PathBuf},
     process::Command,
     sync::{Arc, Mutex},
     time::{Duration, Instant},
@@ -415,4 +420,156 @@ fn names_what_is_lost_when_it_is_terminated_during_the_outage() {
     let lost = [keep(&gateway, 'a'), keep(&gateway, 'b')];
     terminate(&mut gateway);
     assert_lost(&gateway.stop(), &lost, "gateway_stopped");
+}
+
+/// A directory of its own for each test, removed when the test ends.
+struct BufferDirectory(PathBuf);
+
+impl BufferDirectory {
+    fn new(test: &str) -> Self {
+        let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("buffer-{test}"));
+        let _ = fs::remove_dir_all(&path);
+        Self(path)
+    }
+
+    fn gateway(&self, ledger: SocketAddr) -> Gateway {
+        start(ledger, |command| {
+            command.env("GATEWAY_BUFFER_DIRECTORY", &self.0);
+        })
+    }
+
+    fn deliveries(&self) -> Vec<String> {
+        let mut names: Vec<_> = fs::read_dir(&self.0)
+            .expect("read the buffer directory")
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .filter(|name| {
+                name.contains("-commit-link-")
+                    || name.contains("-push-")
+                    || name.contains("-attestation-")
+            })
+            .collect();
+        names.sort();
+        names
+    }
+}
+
+impl Drop for BufferDirectory {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn passes_on_what_a_killed_gateway_left_in_its_directory() {
+    let directory = BufferDirectory::new("killed");
+    let (port, address) = reserved_port();
+    let killed = directory.gateway(address);
+    let before = now();
+    for (path, body) in [
+        (ATTESTATIONS, attestation()),
+        (COMMIT_LINKS, link('a')),
+        (PUSHES, push()),
+    ] {
+        assert_kept(&submit(&killed, path, &body));
+    }
+    let after = now();
+    killed.stop();
+    let left = directory.deliveries();
+    assert_eq!(left.len(), 3);
+    for name in left {
+        let mode = fs::metadata(directory.0.join(name))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+    fs::write(directory.0.join("notes.txt"), "").unwrap();
+    fs::write(directory.0.join("unfinished.tmp"), "").unwrap();
+    fs::create_dir(directory.0.join("lost+found")).unwrap();
+
+    let gateway = directory.gateway(address);
+    // The outage lasts, so a new report joins the restored ones.
+    keep(&gateway, 'b');
+    let ledger = Ledger::start(port, |_, _| None);
+    let stored = ledger.stored(4).await;
+    let paths: Vec<_> = stored.iter().map(|(path, _)| path.as_str()).collect();
+    assert_eq!(paths, [ATTESTATIONS, COMMIT_LINKS, PUSHES, COMMIT_LINKS]);
+    for (_, body) in &stored[..3] {
+        let received_at = body["received_at"].as_str().unwrap();
+        assert!(*before <= *received_at && *received_at <= *after, "{body}");
+        assert_eq!(body["sender"], "build");
+    }
+    sleep(Duration::from_millis(200)).await;
+    assert_eq!(directory.deliveries(), Vec::<String>::new());
+    assert!(!directory.0.join("unfinished.tmp").exists());
+    let logs = gateway.stop();
+    assert_eq!(
+        lines(&logs, "buffered deliveries restored")[0]["deliveries"],
+        3
+    );
+    assert_eq!(
+        lines(&logs, "file in the buffer directory ignored")[0]["file"],
+        "notes.txt"
+    );
+    assert_eq!(lines(&logs, "buffering ended")[0]["passed_on"], 4);
+}
+
+#[test]
+fn keeps_what_it_holds_in_its_directory_when_it_is_terminated() {
+    let directory = BufferDirectory::new("terminated");
+    let mut gateway = directory.gateway(UNREACHABLE);
+    keep(&gateway, 'a');
+    keep(&gateway, 'b');
+    terminate(&mut gateway);
+    let logs = gateway.stop();
+    assert_lost(&logs, &[], "");
+    assert_eq!(
+        lines(&logs, "buffered deliveries wait for the next start")[0]["deliveries"],
+        2
+    );
+    assert_eq!(directory.deliveries().len(), 2);
+}
+
+#[test]
+fn counts_the_age_of_a_report_across_a_restart() {
+    let directory = BufferDirectory::new("expired");
+    let killed = directory.gateway(UNREACHABLE);
+    let expired = [keep(&killed, 'a')];
+    killed.stop();
+    std::thread::sleep(Duration::from_millis(1100));
+    let gateway = start(UNREACHABLE, |command| {
+        command
+            .env("GATEWAY_BUFFER_DIRECTORY", &directory.0)
+            .env("GATEWAY_BUFFER_MAX_AGE_SECONDS", "1");
+    });
+    std::thread::sleep(Duration::from_millis(1500));
+    assert_lost(&gateway.stop(), &expired, "delivery_expired");
+    assert_eq!(directory.deliveries(), Vec::<String>::new());
+}
+
+#[test]
+fn holds_a_report_in_memory_when_its_directory_fails() {
+    let directory = BufferDirectory::new("failing");
+    let mut gateway = directory.gateway(UNREACHABLE);
+    fs::remove_dir_all(&directory.0).unwrap();
+    let lost = [keep(&gateway, 'a')];
+    terminate(&mut gateway);
+    let logs = gateway.stop();
+    let failed = lines(&logs, "delivery not written, it is held in memory only");
+    assert_eq!(failed.len(), 1, "{logs}");
+    assert_eq!(failed[0]["level"], "ERROR");
+    assert_lost(&logs, &lost, "gateway_stopped");
+}
+
+#[test]
+fn refuses_a_directory_that_another_instance_uses() {
+    let directory = BufferDirectory::new("shared");
+    let _first = directory.gateway(UNREACHABLE);
+    let second = support::command(env!("CARGO_BIN_EXE_gateway"))
+        .env("GATEWAY_BIND_ADDR", "127.0.0.1:0")
+        .env("GATEWAY_LEDGER_URL", format!("http://{UNREACHABLE}"))
+        .env("GATEWAY_BUFFER_DIRECTORY", &directory.0)
+        .output()
+        .expect("start a second gateway");
+    failed_start::assert_failed_start(&second, "GATEWAY_BUFFER_DIRECTORY");
 }

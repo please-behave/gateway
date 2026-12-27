@@ -25,6 +25,7 @@ The gateway is configured through environment variables. An optional variable th
 | `GATEWAY_RATE_LIMIT_PER_MINUTE` | no | `60` | Positive request allowance per API key or GitHub OIDC repository and gateway instance, shared across public ingest. Each 60-second window starts with the first request for that identity or with the first request after the previous window expires. |
 | `GATEWAY_BUFFER_MAX_BYTES` | no | `67108864` | Maximum total size in bytes of the reports the gateway holds during an outage of the ledger. `0` turns the buffer off. |
 | `GATEWAY_BUFFER_MAX_AGE_SECONDS` | no | `3600` | Time from 1 to 43200 seconds after which the gateway gives up a held report. |
+| `GATEWAY_BUFFER_DIRECTORY` | no | empty | Directory in which this instance also writes the reports it holds, so that they [survive a restart](#reports-that-survive-a-restart). An empty or absent value keeps them only in memory. |
 
 The gateway requires a ledger of version 3.7.0 or later.
 
@@ -70,7 +71,7 @@ See the public ingest contracts for [attestations](why/contracts/ingest/attestat
 
 When the ledger does not take an attestation, commit link or push record at the moment, the gateway holds it in memory, answers `202 Accepted` and passes it on once the ledger is back ([contract](why/contracts/ingest/attestation.md#outages-of-the-ledger)). Registrations, release facts and deployment facts still fail with `503` or `504`, because their senders need the answer of the ledger.
 
-Each instance holds its own reports. When it receives SIGTERM, it finishes the open requests and then tries for at most five seconds to pass on what it holds. Whatever is left is lost, as after a crash, so update the ledger and the gateway one after the other.
+Each instance holds its own reports. When it receives SIGTERM, it finishes the open requests and then tries for at most five seconds to pass on what it holds. Without a [directory](#reports-that-survive-a-restart), whatever is left is lost, as after a crash, so update the ledger and the gateway one after the other.
 
 The gateway logs the warning `buffering began` with the reason and, once it holds nothing more, the line `buffering ended` with the number of reports in `passed_on`. Each report it gives up is logged as the warning `delivery lost` with the ID of its request and one of these reasons:
 
@@ -78,7 +79,28 @@ The gateway logs the warning `buffering began` with the reason and, once it hold
 | --- | --- |
 | `delivery_expired` | The report reached `GATEWAY_BUFFER_MAX_AGE_SECONDS`. |
 | `delivery_refused` | The ledger refused the report or gave an unexpected answer. |
-| `gateway_stopped` | The gateway ended before the ledger took the report. |
+| `gateway_stopped` | The gateway ended before the ledger took the report, and the report was not in the directory. |
+
+### Reports that survive a restart
+
+Set `GATEWAY_BUFFER_DIRECTORY` to a directory on a persistent volume. The gateway then writes each report there before it answers `202 Accepted`, and after a restart it passes on what it finds. The image contains the directory `/var/lib/gateway` for this purpose, which belongs to the user of the gateway:
+
+```yaml
+services:
+  gateway:
+    environment:
+      GATEWAY_BUFFER_DIRECTORY: /var/lib/gateway
+    volumes:
+      - gateway-buffer:/var/lib/gateway
+
+volumes:
+  gateway-buffer:
+```
+
+- A directory belongs to one instance. A second instance that names the same one does not start.
+- A directory of the host must be writable for the user `65532`. The gateway does not start when it cannot write there.
+- When a report cannot be written later, for example because the disk is full, the gateway logs the error `delivery not written, it is held in memory only` and still accepts it.
+- The files contain the reports in plain text, readable only for the user of the gateway. They are removed once the ledger has the report or the gateway gives it up.
 
 ## Development
 

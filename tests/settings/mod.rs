@@ -78,20 +78,22 @@ fn the_published_list_matches_the_settings_in_the_code() {
 #[test]
 fn only_the_settings_module_reads_the_environment() {
     let sources = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    for entry in fs::read_dir(sources).unwrap() {
-        let path = entry.unwrap().path();
-        assert!(
-            path.is_file(),
-            "{} is not covered by this test",
-            path.display()
-        );
-        if path.file_name().unwrap() != "settings.rs" {
-            let source = fs::read_to_string(&path).unwrap();
-            assert!(
-                !source.contains("env::var") && !source.contains("env::{"),
-                "{} reads the environment, declare the variable in src/settings.rs",
-                path.display()
-            );
+    let mut directories = vec![sources];
+    while let Some(directory) = directories.pop() {
+        for entry in fs::read_dir(directory).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                directories.push(path);
+                continue;
+            }
+            if path.file_name().unwrap() != "settings.rs" {
+                let source = fs::read_to_string(&path).unwrap();
+                assert!(
+                    !source.contains("env::var") && !source.contains("env::{"),
+                    "{} reads the environment, declare the variable in src/settings.rs",
+                    path.display()
+                );
+            }
         }
     }
 }

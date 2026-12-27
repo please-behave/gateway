@@ -55,16 +55,17 @@ the ledger response body.
 ## Outages of the ledger
 
 Attestations, [commit links](commit-link.md) and [push records](push.md) report
-what happened in a run, and their senders do not repeat them. When the ledger
-cannot be reached, returns a server error, does not answer within ten seconds or
-the shorter request timeout, or its answer cannot be read, the gateway keeps
-such a report in its memory and answers `202 Accepted` (why:DEC-0078). While it
-holds reports, new ones join them. It passes them on in the order of receipt.
+what happened in a run, and their senders repeat them at most while no gateway
+takes them. When the ledger cannot be reached, returns a server error, does not
+answer within ten seconds or the shorter request timeout, or its answer cannot
+be read, the gateway keeps such a report and answers `202 Accepted`
+(why:DEC-0078). While it holds reports, new ones join them. It passes them on in
+the order of receipt.
 
 A `202` means that the ledger has not confirmed the report. The ledger can still
 refuse it, and the gateway gives it up when it reaches the maximum age or when
-the instance ends before the ledger is back. A sender treats `202` as success
-and does not repeat the request.
+the instance ends before the ledger is back and has no directory for its
+reports. A sender treats `202` as success and does not repeat the request.
 
 On every such delivery the gateway adds two fields to the envelope and sends
 them unchanged on every attempt:

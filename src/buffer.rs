@@ -1,12 +1,19 @@
+mod store;
+
 use std::{
     collections::VecDeque,
-    sync::{Arc, Mutex, MutexGuard, PoisonError},
-    time::Duration,
+    io,
+    path::PathBuf,
+    sync::{
+        Arc, Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use axum::{
-    http::StatusCode,
+    http::{HeaderValue, StatusCode},
     response::{IntoResponse, Response},
 };
 use serde_json::Value;
@@ -18,14 +25,16 @@ use tower_http::request_id::RequestId;
 use tracing::{Instrument, Span};
 use tracing_subscriber::fmt::{
     format::Writer,
-    time::{FormatTime, SystemTime},
+    time::{FormatTime, SystemTime as Rfc3339},
 };
+
+use store::Store;
 
 use crate::{
     Config,
     ledger::{Answer, Ledger, Repetition, ReportReceipt},
     reason::{Loss, Reason},
-    settings::{BUFFER_MAX_AGE_SECONDS, BUFFER_MAX_BYTES},
+    settings::{BUFFER_DIRECTORY, BUFFER_MAX_AGE_SECONDS, BUFFER_MAX_BYTES},
 };
 
 const LONGEST_MAX_AGE_SECONDS: usize = 43_200;
@@ -35,28 +44,32 @@ const FIRST_PAUSE: Duration = Duration::from_millis(500);
 const LONGEST_PAUSE: Duration = Duration::from_secs(30);
 const FAILURES_BEFORE_OTHERS: usize = 3;
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
+const UUID_LENGTH: usize = 36;
 
 #[derive(Clone, Debug)]
-pub(crate) struct BufferLimits {
+pub(crate) struct BufferSettings {
     max_bytes: usize,
     max_age: Duration,
+    directory: Option<PathBuf>,
 }
 
-impl Default for BufferLimits {
+impl Default for BufferSettings {
     fn default() -> Self {
         Self {
             max_bytes: BUFFER_MAX_BYTES.default,
             max_age: Duration::from_secs(BUFFER_MAX_AGE_SECONDS.default as u64),
+            directory: None,
         }
     }
 }
 
-impl BufferLimits {
+impl BufferSettings {
     pub(crate) fn from_env() -> Result<Self> {
         let max_age = BUFFER_MAX_AGE_SECONDS.within(&(1..=LONGEST_MAX_AGE_SECONDS))?;
         Ok(Self {
             max_bytes: BUFFER_MAX_BYTES.within(&(0..=usize::MAX))?,
             max_age: Duration::from_secs(max_age as u64),
+            directory: BUFFER_DIRECTORY.read()?.map(PathBuf::from),
         })
     }
 }
@@ -66,8 +79,9 @@ pub(crate) struct Delivery {
     receipt: ReportReceipt,
     body: Vec<u8>,
     request_id: RequestId,
-    received: Instant,
+    received: SystemTime,
     span: Span,
+    saved: AtomicBool,
 }
 
 impl Delivery {
@@ -78,7 +92,7 @@ impl Delivery {
         request_id: RequestId,
     ) -> Result<Self, Reason> {
         let mut received_at = String::new();
-        SystemTime
+        Rfc3339
             .format_time(&mut Writer::new(&mut received_at))
             .map_err(|_| Reason::InternalError)?;
         let delivery_id = request_id
@@ -91,9 +105,38 @@ impl Delivery {
             receipt,
             body: serde_json::to_vec(&envelope).map_err(|_| Reason::InternalError)?,
             request_id,
-            received: Instant::now(),
+            received: SystemTime::now(),
             span: Span::current(),
+            saved: AtomicBool::new(false),
         })
+    }
+
+    /// Everything that the body does not say, so that a file holds exactly what the ledger receives.
+    fn file_name(&self) -> String {
+        let received = self
+            .received
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let id = self.request_id.header_value().to_str().unwrap_or_default();
+        format!("{received:020}-{}-{id}.json", self.receipt.name())
+    }
+
+    fn from_file(name: &str, body: Vec<u8>) -> Option<Self> {
+        let (received, rest) = name.strip_suffix(".json")?.split_once('-')?;
+        let (receipt, id) = rest.split_at_checked(rest.len().checked_sub(UUID_LENGTH)?)?;
+        Some(Self {
+            receipt: ReportReceipt::named(receipt.strip_suffix('-')?)?,
+            body,
+            request_id: RequestId::new(HeaderValue::from_str(id).ok()?),
+            received: UNIX_EPOCH + Duration::from_nanos(received.parse().ok()?),
+            span: tracing::error_span!("request", request_id = id),
+            saved: AtomicBool::new(true),
+        })
+    }
+
+    fn age(&self) -> Duration {
+        self.received.elapsed().unwrap_or_default()
     }
 
     fn lost(&self, loss: Loss) {
@@ -161,22 +204,52 @@ enum Attempt {
     NotReached,
 }
 
-/// Bridges short outages of the ledger in the memory of this instance.
+/// Bridges short outages of the ledger in this instance, and beyond its end when it has a directory.
 pub(crate) struct Buffer {
     ledger: Ledger,
-    limits: BufferLimits,
+    settings: BufferSettings,
+    store: Option<Arc<Store>>,
     request_timeout: Duration,
     state: Mutex<State>,
 }
 
 impl Buffer {
     pub(crate) fn new(config: &Config) -> Result<Arc<Self>> {
+        let settings = config.ingest.buffer.clone();
+        let store = settings.directory.as_deref().map(Store::open).transpose()?;
         Ok(Arc::new(Self {
             ledger: Ledger::new(config)?,
-            limits: config.ingest.buffer_limits.clone(),
+            settings,
+            store: store.map(Arc::new),
             request_timeout: config.request_timeout,
             state: Mutex::default(),
         }))
+    }
+
+    /// Continues with what an earlier process left in the directory.
+    pub(crate) fn restore(self: &Arc<Self>) -> Result<()> {
+        let Some(store) = &self.store else {
+            return Ok(());
+        };
+        let files = store
+            .read()
+            .context("cannot read the directory in GATEWAY_BUFFER_DIRECTORY")?;
+        let mut state = self.state();
+        for (name, body) in files {
+            if let Some(delivery) = Delivery::from_file(&name, body) {
+                state.insert(Arc::new(delivery));
+            } else {
+                tracing::warn!(file = name, "file in the buffer directory ignored");
+            }
+        }
+        if !state.kept.is_empty() {
+            tracing::info!(
+                deliveries = state.kept.len(),
+                "buffered deliveries restored"
+            );
+            state.passing_on = Some(tokio::spawn(Arc::clone(self).pass_on()));
+        }
+        Ok(())
     }
 
     pub(crate) fn ledger(&self) -> &Ledger {
@@ -189,10 +262,10 @@ impl Buffer {
         deadline: Instant,
     ) -> Response {
         let delivery = Arc::new(delivery);
-        if let Some(response) = self.join(&delivery) {
-            return response;
+        if !self.state().kept.is_empty() {
+            return self.keep(delivery, Reason::LedgerUnreachable).await;
         }
-        let enabled = self.limits.max_bytes > 0;
+        let enabled = self.settings.max_bytes > 0;
         let deadline = if enabled {
             deadline.min(Instant::now() + FIRST_ATTEMPT_TIMEOUT)
         } else {
@@ -208,32 +281,61 @@ impl Buffer {
             )
             .await;
         match answer {
-            Answer::Unavailable { reason, .. } if enabled => self.begin(delivery, reason),
+            Answer::Unavailable { reason, .. } if enabled => self.keep(delivery, reason).await,
             answer => answer.into_response(),
         }
     }
 
-    fn join(&self, delivery: &Arc<Delivery>) -> Option<Response> {
-        let mut state = self.state();
-        (!state.kept.is_empty()).then(|| self.keep(&mut state, Arc::clone(delivery)))
-    }
-
-    fn begin(self: &Arc<Self>, delivery: Arc<Delivery>, reason: Reason) -> Response {
-        let mut state = self.state();
-        let response = self.keep(&mut state, delivery);
-        if state.passing_on.is_none() && !state.kept.is_empty() {
-            tracing::warn!(reason = reason.code(), "buffering began");
-            state.passing_on = Some(tokio::spawn(Arc::clone(self).pass_on()));
+    async fn keep(self: &Arc<Self>, delivery: Arc<Delivery>, reason: Reason) -> Response {
+        if !self.fits(&self.state(), &delivery) {
+            return Reason::LedgerUnreachable.into_response();
         }
-        response
-    }
-
-    fn keep(&self, state: &mut State, delivery: Arc<Delivery>) -> Response {
-        if delivery.body.len() > self.limits.max_bytes.saturating_sub(state.bytes) {
+        self.save(&delivery).await;
+        let mut state = self.state();
+        if !self.fits(&state, &delivery) {
+            self.discard(&delivery);
             return Reason::LedgerUnreachable.into_response();
         }
         state.insert(delivery);
+        if state.passing_on.is_none() {
+            tracing::warn!(reason = reason.code(), "buffering began");
+            state.passing_on = Some(tokio::spawn(Arc::clone(self).pass_on()));
+        }
         StatusCode::ACCEPTED.into_response()
+    }
+
+    fn fits(&self, state: &State, delivery: &Delivery) -> bool {
+        delivery.body.len() <= self.settings.max_bytes.saturating_sub(state.bytes)
+    }
+
+    /// Memory alone bridges the outage too, so a failing disk refuses nothing.
+    async fn save(&self, delivery: &Arc<Delivery>) {
+        let Some(store) = self.store.clone() else {
+            return;
+        };
+        let written = {
+            let delivery = Arc::clone(delivery);
+            tokio::task::spawn_blocking(move || store.write(&delivery.file_name(), &delivery.body))
+                .await
+                .unwrap_or_else(|error| Err(io::Error::other(error)))
+        };
+        match written {
+            Ok(()) => delivery.saved.store(true, Ordering::Relaxed),
+            Err(error) => {
+                tracing::error!(%error, "delivery not written, it is held in memory only");
+            }
+        }
+    }
+
+    fn discard(&self, delivery: &Delivery) {
+        if let Some(store) = &self.store
+            && delivery.saved.load(Ordering::Relaxed)
+            && let Err(error) = store.remove(&delivery.file_name())
+        {
+            delivery.span.in_scope(
+                || tracing::warn!(%error, "delivered file not removed, the next start repeats it"),
+            );
+        }
     }
 
     async fn pass_on(self: Arc<Self>) {
@@ -296,6 +398,7 @@ impl Buffer {
         match answer {
             Answer::Final(response) => {
                 state.remove(delivery);
+                self.discard(delivery);
                 if response.status().is_success() {
                     state.passed_on += 1;
                 } else {
@@ -322,11 +425,12 @@ impl Buffer {
         let expired: Vec<_> = state
             .kept
             .iter()
-            .filter(|kept| kept.delivery.received.elapsed() >= self.limits.max_age)
+            .filter(|kept| kept.delivery.age() >= self.settings.max_age)
             .map(|kept| Arc::clone(&kept.delivery))
             .collect();
         for delivery in expired {
             state.remove(&delivery);
+            self.discard(&delivery);
             delivery.lost(Loss::Expired);
         }
     }
@@ -372,8 +476,18 @@ impl Buffer {
             }
         }
         let mut state = self.state();
-        for kept in &state.kept {
+        let (saved, unsaved): (Vec<_>, Vec<_>) = state
+            .kept
+            .iter()
+            .partition(|kept| kept.delivery.saved.load(Ordering::Relaxed));
+        for kept in unsaved {
             kept.delivery.lost(Loss::GatewayStopped);
+        }
+        if !saved.is_empty() {
+            tracing::info!(
+                deliveries = saved.len(),
+                "buffered deliveries wait for the next start"
+            );
         }
         state.end();
     }

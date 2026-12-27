@@ -4,12 +4,14 @@ area: delivery
 description: >-
   The gateway must give up a kept report only when the ledger refuses it, when
   it reaches the configured maximum age, which must stay below the age the
-  ledger accepts, or when the gateway ends. On a request to terminate it must
+  ledger accepts, or when the gateway ends without having it in its directory.
+  The age must count from the receipt, also across a restart. On a request to terminate it must
   try once more to pass on what it holds, for at most five seconds after the
   open requests have ended. It must log one warning when buffering begins, one
   information line with the number of reports passed on when it ends, and one
   warning with request ID and reason for each report it gives up, without
-  content or credentials.
+  content or credentials. It must log how many reports it leaves in its
+  directory and how many it finds there.
 rationale: >-
   The sender was told that the report was accepted, so a loss must be visible to
   the operator.

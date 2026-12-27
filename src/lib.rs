@@ -123,6 +123,7 @@ pub async fn run() -> Result<()> {
     init_logging()?;
     let config = Config::from_env()?;
     let buffer = Buffer::new(&config)?;
+    buffer.restore()?;
     let app = routes(&config, &buffer)?;
     #[cfg(unix)]
     let terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())

@@ -27,7 +27,7 @@ use tower_http::{limit::RequestBodyLimitLayer, request_id::RequestId};
 
 use crate::{
     Config,
-    buffer::{Buffer, BufferLimits, Delivery},
+    buffer::{Buffer, BufferSettings, Delivery},
     github_oidc::{self, GitHubOidc, GitHubOidcConfig},
     ledger::{FactReceipt, MAX_LEDGER_BODY_BYTES, Receipt, ReportReceipt},
     policy_registration::{self, PolicyLimits},
@@ -51,7 +51,7 @@ pub struct IngestConfig {
     github_oidc: Option<GitHubOidcConfig>,
     requests_per_minute: usize,
     pub(crate) policy_limits: PolicyLimits,
-    pub(crate) buffer_limits: BufferLimits,
+    pub(crate) buffer: BufferSettings,
 }
 
 impl Default for IngestConfig {
@@ -61,7 +61,7 @@ impl Default for IngestConfig {
             github_oidc: None,
             requests_per_minute: settings::RATE_LIMIT_PER_MINUTE.default,
             policy_limits: PolicyLimits::default(),
-            buffer_limits: BufferLimits::default(),
+            buffer: BufferSettings::default(),
         }
     }
 }
@@ -74,7 +74,7 @@ impl fmt::Debug for IngestConfig {
             .field("github_oidc_enabled", &self.github_oidc.is_some())
             .field("requests_per_minute", &self.requests_per_minute)
             .field("policy_limits", &self.policy_limits)
-            .field("buffer_limits", &self.buffer_limits)
+            .field("buffer", &self.buffer)
             .finish()
     }
 }
@@ -93,7 +93,7 @@ impl IngestConfig {
             github_oidc: GitHubOidcConfig::from_env()?,
             requests_per_minute,
             policy_limits: PolicyLimits::from_env()?,
-            buffer_limits: BufferLimits::from_env()?,
+            buffer: BufferSettings::from_env()?,
         })
     }
 

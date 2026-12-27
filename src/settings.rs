@@ -34,6 +34,7 @@ macro_rules! settings {
 settings! {
     API_KEYS: Optional = Optional("GATEWAY_API_KEYS");
     BIND_ADDR: Text = Text { name: "GATEWAY_BIND_ADDR", default: "0.0.0.0:8080" };
+    BUFFER_DIRECTORY: Optional = Optional("GATEWAY_BUFFER_DIRECTORY");
     BUFFER_MAX_AGE_SECONDS: Number = Number { name: "GATEWAY_BUFFER_MAX_AGE_SECONDS", default: 3600 };
     BUFFER_MAX_BYTES: Number = Number { name: "GATEWAY_BUFFER_MAX_BYTES", default: 64 * 1024 * 1024 };
     GITHUB_OIDC_AUDIENCE: Optional = Optional("GATEWAY_GITHUB_OIDC_AUDIENCE");
