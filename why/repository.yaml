@@ -6,6 +6,8 @@ linked:
     source: github:please-behave/cli
   - alias: ledger
     source: github:please-behave/ledger
+  - alias: platform
+    source: github:please-behave/platform
   - alias: why
     source: github:please-behave/why
   - alias: why-spec

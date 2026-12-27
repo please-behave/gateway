@@ -6,6 +6,8 @@
 
 The gateway is the sender-facing entry point for the Please Behave platform.
 
+To run it, use a version of the [Please Behave platform](https://github.com/please-behave/platform): it names versions of all components that were tested together and explains the installation.
+
 It is released as the container image `ghcr.io/please-behave/gateway`. The purpose and principles of Please Behave are in the [Why repository](https://github.com/please-behave/why).
 
 ## Configuration
