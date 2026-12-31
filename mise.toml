@@ -18,7 +18,7 @@ LEDGER_SCHEMA_VERSION = "4.3.0"
 
 [tools]
 "github:please-behave/cli" = "4.9.0"
-rust = { version = "1.100.1", profile = "minimal", components = "rustfmt,clippy,llvm-tools" }
+rust = { version = "1.101.0", profile = "minimal", components = "rustfmt,clippy,llvm-tools" }
 python = "3.15.3"
 uv = "0.14.0"
 node = "26.15.1"
